@@ -30,7 +30,7 @@ func runBaseline(ctx context.Context, args []string) int {
 	s, err := baselineDir(ctx, args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "baseline:", err)
-		return 2
+		return 1
 	}
 	fmt.Println(s.text())
 	return 0
