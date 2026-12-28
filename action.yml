@@ -106,13 +106,12 @@ runs:
         # Baseline: a pull request's own copy is replaced by the base branch's.
         if [ "$INPUT_TRUST_HEAD_BASELINE" != "true" ]; then
           file="$dir/.redgreen-baseline.json"
-          if [ -e "$file" ] || [ -L "$file" ]; then
+          if git -C "$dir" cat-file -e "$BASE_SHA:${prefix}.redgreen-baseline.json" 2>/dev/null; then
             rm -rf -- "$file"
-            if git -C "$dir" cat-file -e "$BASE_SHA:${prefix}.redgreen-baseline.json" 2>/dev/null; then
-              git -C "$dir" show "$BASE_SHA:${prefix}.redgreen-baseline.json" > "$file"
-            else
-              echo "::warning::the base branch has no baseline, so every finding counts as new"
-            fi
+            git -C "$dir" show "$BASE_SHA:${prefix}.redgreen-baseline.json" > "$file"
+          elif [ -e "$file" ] || [ -L "$file" ]; then
+            rm -rf -- "$file"
+            echo "::warning::the base branch has no baseline, so every finding counts as new"
           fi
         fi
 
