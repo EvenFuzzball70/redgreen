@@ -153,3 +153,36 @@ func TestDepScriptGoModVersionedReplace(t *testing.T) {
 		})
 	}
 }
+
+// A fixed version may have the same leading v as Go module pins. Normalize
+// each fixed version before the generated shell compares it with a pin.
+func TestDepScriptLeadingVFixedVersions(t *testing.T) {
+	for _, c := range []struct {
+		name, file, content, fixed, fixedVersions, affected string
+		red                                                 bool
+	}{
+		{"go pin at v-prefixed fix", "go.mod", "require a v0.3.8\n", "v0.3.8", "", "0..0.3.8", false},
+		{"go pin below v-prefixed fix", "go.mod", "require a v0.3.7\n", "v0.3.8", "", "0..0.3.6", true},
+		{"go pin at unprefixed fix", "go.mod", "require a v0.3.8\n", "0.3.8", "", "0..0.3.8", false},
+		{"go pin at prefixed prerelease fix", "go.mod", "require a v0.3.8-rc.1\n", "v0.3.8-rc.1", "", "0..0.3.8", false},
+		{"lockfile pin at v-prefixed fix", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.3.8"}}}`, "v0.3.8", "", "0..0.3.8", false},
+		{"lockfile pin at earlier release line", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.3.8"}}}`, "2.0.2", "v0.3.8,2.0.2", "0..0.3.8", false},
+		{"lockfile both versions at fixes", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.3.8"},"node_modules/b/node_modules/a":{"version":"2.0.2"}}}`, "v2.0.2", "0.3.8,v2.0.2", "0..0.3.8", false},
+		{"lockfile nested copy below its fix", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.3.8"},"node_modules/b/node_modules/a":{"version":"2.0.1"}}}`, "v2.0.2", "v0.3.8,v2.0.2", "0..0.3.8", true},
+		{"invalid double prefix leaves affected range", "go.mod", "require a v0.3.8\n", "vv0.3.8", "", "0..0.3.8", true},
+		{"invalid list leaves conservative fallback", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.3.8"}}}`, "2.0.2", "v0.3.8,vnot-a-version", "0..0.3.8", true},
+		{"empty list entry leaves conservative fallback", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.3.8"}}}`, "2.0.2", "v0.3.8,,v2.0.2", "0..0.3.8", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			red, err := runDepLock(t, map[string]string{c.file: c.content}, map[string]string{
+				"path": c.file, "fixed": c.fixed, "fixedVersions": c.fixedVersions, "range": c.affected,
+			})
+			if err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+			if red != c.red {
+				t.Fatalf("red = %t, want %t", red, c.red)
+			}
+		})
+	}
+}
