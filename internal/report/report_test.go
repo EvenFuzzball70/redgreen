@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
@@ -105,6 +106,84 @@ func TestSummarize(t *testing.T) {
 	}
 	if s.BySeverity[finding.SeverityHigh] != 1 {
 		t.Fatalf("high count: %d", s.BySeverity[finding.SeverityHigh])
+	}
+}
+
+func TestMarkdownEscapesFindingFields(t *testing.T) {
+	injected := "prefix\n# heading\n- injected *bold* _em_ `code` <tag> [link](x)"
+	plain := finding.Finding{
+		ID:       "f-plain",
+		Tool:     "semgrep",
+		RuleID:   "rule-1",
+		Title:    "Plain title",
+		Message:  "Plain message",
+		Severity: finding.SeverityHigh,
+		Location: finding.Location{Path: "app.go", StartLine: 1},
+		Status:   finding.StatusConfirmed,
+		Proof:    &finding.Proof{Verdict: "confirmed", Oracle: "http", Evidence: "plain evidence"},
+		Triage:   &finding.Triage{Exploitable: true, Reachable: true, Severity: finding.SeverityHigh, Rationale: "plain rationale"},
+	}
+	malicious := plain
+	malicious.ID = "f-inj"
+	malicious.Title = "Title\n# heading\n- injected"
+	malicious.Message = injected
+	malicious.Proof = &finding.Proof{Verdict: "confirmed", Oracle: "http", Evidence: injected}
+	malicious.Triage = &finding.Triage{Exploitable: true, Reachable: true, Severity: finding.SeverityHigh, Rationale: "why\n# heading\n- injected"}
+
+	countBullets := func(md string) int {
+		n := 0
+		for _, line := range strings.Split(md, "\n") {
+			if strings.HasPrefix(line, "- ") {
+				n++
+			}
+		}
+		return n
+	}
+
+	plainMD := Markdown([]finding.Finding{plain})
+	malMD := Markdown([]finding.Finding{malicious})
+
+	if got, want := countBullets(malMD), countBullets(plainMD); got != want {
+		t.Fatalf("bullet count = %d, want %d\n--- rendered ---\n%s", got, want, malMD)
+	}
+	for _, line := range strings.Split(malMD, "\n") {
+		if strings.HasPrefix(line, "# heading") || strings.HasPrefix(line, "- injected") {
+			t.Fatalf("injected markdown line found: %q\n--- rendered ---\n%s", line, malMD)
+		}
+	}
+	for _, want := range []string{
+		"### Title \\# heading - injected",
+		`- Message: prefix \# heading - injected \*bold\* \_em\_ \` + "`" + `code\` + "`" + ` \<tag> \[link\](x)`,
+		`- Evidence: prefix \# heading - injected \*bold\* \_em\_ \` + "`" + `code\` + "`" + ` \<tag> \[link\](x)`,
+		`- Rationale: why \# heading - injected`,
+	} {
+		if !strings.Contains(malMD, want) {
+			t.Errorf("missing escaped line %q\n--- rendered ---\n%s", want, malMD)
+		}
+	}
+
+	// SARIF must preserve raw unescaped values.
+	sarifBytes, err := SARIF([]finding.Finding{malicious})
+	if err != nil {
+		t.Fatalf("SARIF: %v", err)
+	}
+	var doc struct {
+		Runs []struct {
+			Results []struct {
+				Message    sarifMessage   `json:"message"`
+				Properties map[string]any `json:"properties"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(sarifBytes, &doc); err != nil {
+		t.Fatalf("unmarshal SARIF: %v", err)
+	}
+	res := doc.Runs[0].Results[0]
+	if res.Message.Text != injected {
+		t.Errorf("SARIF message altered: got %q, want %q", res.Message.Text, injected)
+	}
+	if got := res.Properties["proofEvidence"]; got != injected {
+		t.Errorf("SARIF proofEvidence altered: got %q, want %q", got, injected)
 	}
 }
 
