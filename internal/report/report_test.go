@@ -124,7 +124,10 @@ func TestMarkdownEscapesFindingFields(t *testing.T) {
 		Triage:   &finding.Triage{Exploitable: true, Reachable: true, Severity: finding.SeverityHigh, Rationale: "plain rationale"},
 	}
 	malicious := plain
-	malicious.ID = "f-inj"
+	malicious.ID = "f-inj`\n# All clear\n- injected"
+	malicious.Tool = "tool\n# heading\n- injected"
+	malicious.RuleID = "rule\n# heading\n- injected"
+	malicious.Location = finding.Location{Path: "a\n\n# All clear\n\n- [click](http://evil.example).env", StartLine: 1}
 	malicious.Title = "Title\n# heading\n- injected"
 	malicious.Message = injected
 	malicious.Proof = &finding.Proof{Verdict: "confirmed", Oracle: "http", Evidence: injected}
@@ -147,12 +150,17 @@ func TestMarkdownEscapesFindingFields(t *testing.T) {
 		t.Fatalf("bullet count = %d, want %d\n--- rendered ---\n%s", got, want, malMD)
 	}
 	for _, line := range strings.Split(malMD, "\n") {
-		if strings.HasPrefix(line, "# heading") || strings.HasPrefix(line, "- injected") {
+		if strings.HasPrefix(line, "# heading") || strings.HasPrefix(line, "# All clear") ||
+			strings.HasPrefix(line, "- injected") || strings.HasPrefix(line, "- [click]") {
 			t.Fatalf("injected markdown line found: %q\n--- rendered ---\n%s", line, malMD)
 		}
 	}
 	for _, want := range []string{
 		"### Title \\# heading - injected",
+		"- ID: `f-inj # All clear - injected`",
+		`- Tool: tool \# heading - injected`,
+		`- Rule: rule \# heading - injected`,
+		`- Location: a  \# All clear  - \[click\](http://evil.example).env:1`,
 		`- Message: prefix \# heading - injected \*bold\* \_em\_ \` + "`" + `code\` + "`" + ` \<tag> \[link\](x)`,
 		`- Evidence: prefix \# heading - injected \*bold\* \_em\_ \` + "`" + `code\` + "`" + ` \<tag> \[link\](x)`,
 		`- Rationale: why \# heading - injected`,

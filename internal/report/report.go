@@ -153,18 +153,29 @@ var markdownFieldReplacer = strings.NewReplacer(
 	"]", `\]`,
 )
 
+var idFieldReplacer = strings.NewReplacer(
+	"\r\n", " ",
+	"\r", " ",
+	"\n", " ",
+	"`", "",
+)
+
+func sanitizeID(s string) string {
+	return idFieldReplacer.Replace(strings.TrimSpace(s))
+}
+
 func escapeMarkdown(s string) string {
 	return markdownFieldReplacer.Replace(strings.TrimSpace(s))
 }
 
 func writeFinding(b *strings.Builder, f finding.Finding) {
 	fmt.Fprintf(b, "### %s\n\n", escapeMarkdown(displayTitle(f)))
-	fmt.Fprintf(b, "- ID: `%s`\n", f.ID)
-	fmt.Fprintf(b, "- Tool: %s\n", f.Tool)
-	fmt.Fprintf(b, "- Rule: %s\n", f.RuleID)
+	fmt.Fprintf(b, "- ID: `%s`\n", sanitizeID(f.ID))
+	fmt.Fprintf(b, "- Tool: %s\n", escapeMarkdown(f.Tool))
+	fmt.Fprintf(b, "- Rule: %s\n", escapeMarkdown(f.RuleID))
 	fmt.Fprintf(b, "- Severity: %s\n", f.Severity)
 	fmt.Fprintf(b, "- Status: %s\n", f.Status)
-	fmt.Fprintf(b, "- Location: %s\n", formatLocation(f.Location))
+	fmt.Fprintf(b, "- Location: %s\n", escapeMarkdown(formatLocation(f.Location)))
 	if msg := escapeMarkdown(f.Message); msg != "" {
 		fmt.Fprintf(b, "- Message: %s\n", msg)
 	}
