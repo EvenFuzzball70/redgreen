@@ -35,12 +35,16 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: Munawarhussain729/redgreen@v0.6.0
+      - uses: Munawarhussain729/redgreen@708df707ff6afb407867e76c2361b7388e48e9b7 # main, after v0.6.0
         with:
           path: .
 ```
 
 Pin the action to a release tag or to a full commit SHA.
+
+**Do not use `v0.6.0` with `verify: true` on pull requests.** That version runs the pull request's
+own `.redgreen/tests/` scripts on the runner. The protection described below is on `main` and will
+be in the next release. Until then, pin a commit from `main` as above, or set `verify: "false"`.
 
 Permissions: `contents: read` is enough to check. `security-events: write` is needed only for the
 SARIF upload. On pull requests from forks the token cannot write code scanning results, so the
@@ -81,5 +85,5 @@ fork's checkout.
 ### Install in CI without the action
 
 Use the release binary in a job when you do not want the composite action. Follow the
-[release binary steps](../README.md#from-a-release-binary) and then run `redgreen check <path>` yourself.
+[release binary steps](../README.md#install) and then run `redgreen check <path>` yourself.
 

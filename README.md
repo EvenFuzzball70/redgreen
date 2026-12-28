@@ -30,7 +30,7 @@ The latest release is v0.6.0. Changes merged to `main` after a release are not i
 until the next release. To get them now, build from source:
 
 ```
-go install github.com/Munawarhussain729/redgreen/cmd/redgreen@latest
+go install github.com/Munawarhussain729/redgreen/cmd/redgreen@main
 ```
 
 This needs Go 1.23+. Running the scanners needs Docker.
@@ -71,12 +71,13 @@ Full command reference, the baseline and exit codes: [docs/usage.md](docs/usage.
 - Saved tests are shell scripts. `lock --verify` and `check` run them with your permissions, so
   read `.redgreen/tests/` before running on a repository you did not write, and use `--no-verify`
   there. An empty `HOME` is not a sandbox.
-- Secret values are never written under `.redgreen/`. Findings, reports and tests hold a
+- Secret values are not written under `.redgreen/`. Findings, reports and tests hold a
   `<redacted>` placeholder instead. Redaction is pattern-based and can miss unusual formats.
 - `triage` sends redacted finding details to an AI CLI you already use. Skip it on code you cannot
   share with that provider. Details: [docs/privacy.md](docs/privacy.md).
 - The baseline is read as untrusted input. In CI, pull requests take the baseline and saved tests
-  from the base branch. Details: [docs/ci.md](docs/ci.md).
+  from the base branch. The saved-test part is **not in v0.6.0**: its action runs the pull
+  request's own test scripts. See [docs/ci.md](docs/ci.md).
 
 ## Limits
 
