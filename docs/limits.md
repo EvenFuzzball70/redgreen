@@ -1,0 +1,51 @@
+# Known limits
+
+## Known limits
+
+- opengrep runs from an image we build ourselves (see docker/opengrep/); it needs
+  network access to download its ruleset on each scan.
+- Oracles cover secrets, dependency versions, simple patterns and a few configuration rules
+  (Dockerfile `USER` and `HEALTHCHECK`, GitHub workflow permissions). Other findings stay
+  inconclusive.
+- Routes that write data with no visible session or owner check (redgreen's `auth` opengrep
+  rules) are reported as `inconclusive`, with evidence starting `suspected:`. A static rule cannot
+  show that the request succeeds, or that middleware outside the file enforces the check, so
+  these are never confirmed and get no lock test. Review each one.
+  `redgreen sandbox` can replay them in Docker; see above.
+- Published documentation keys (ending in `EXAMPLE` or `EXAMPLEKEY`) are not reported.
+- Finding ids come from the flagged code, so they survive line moves. Editing that line, renaming
+  the file, or adding an identical line above it gives a new id. Ids from 0.5.x do not carry over:
+  run `scan`, `prove` and `lock` again after upgrading.
+- A baseline accepts a flagged line, not a particular value or position. Replacing a baselined
+  secret with another on the same line, or fixing one of several identical lines while adding the
+  same line elsewhere in the file, is not reported as new.
+- Generated tests are POSIX shell and read files; they do not exercise a running app.
+- Generated secret and pattern tests count matching lines in the whole file, not a fixed line
+  number, so adding or moving lines does not turn them green. When several identical lines
+  are flagged, fixing one turns one test green, but the test cannot tell which copy was
+  fixed, and removing an unflagged identical line also counts; rescan to confirm. Adding a
+  new matching line turns a test red. Tests made by older versions must be regenerated with
+  `scan`, `prove` and `lock`.
+- `redgreen lock --verify` runs only `sh` on regular files inside `.redgreen/tests/` and
+  ignores any command stored in `status.json`. The scripts still come from the project, so read
+  them before running on code you do not trust: they run with an empty `HOME` but with your
+  permissions, and a child can read its parent's environment. It exits non-zero while any test
+  is red or cannot run, so it can gate CI.
+- Scanner ignore and suppression files in the scanned project do not apply. gitleaks, osv-scanner
+  and checkov run with redgreen's own configs, so `.gitleaks.toml`, `.gitleaksignore`, inline
+  `gitleaks:allow`, `osv-scanner.toml`, `.checkov.yaml`, inline `trivy:ignore`, `tfsec:ignore`
+  and `checkov:skip` cannot hide a finding. Trivy's and
+  opengrep's ignore files were not honoured in testing either, so do not rely on them. To accept
+  a finding, use the redgreen baseline (`redgreen baseline`).
+  A committed secret under `.redgreen/` is still reported.
+- `triage` reuses an earlier AI verdict for a finding whose redacted context, model and prompt
+  version are unchanged. Verdicts are kept in redgreen's user cache, not in the project, so a
+  committed file cannot dismiss a finding. A verdict can outlive a change to code outside the
+  finding's context, so use `triage` again after such a change.
+- Secret values are not written under `.redgreen/`: findings, proofs, triage state, reports
+  and generated tests hold a `<redacted>` placeholder in place of a detected value. State
+  written by 0.5.1 may still hold one, so delete `.redgreen/` and run `scan`, `prove` and
+  `lock` again after upgrading.
+- `.redgreen/` holds scan results and generated tests for the project. Add it to your
+  `.gitignore` unless you want to commit the tests.
+
