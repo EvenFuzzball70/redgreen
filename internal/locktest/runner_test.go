@@ -57,6 +57,65 @@ func writeFixture(t *testing.T, dir string) {
 	}
 }
 
+func TestVerifyWithoutSavedTests(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		createTestsDir bool
+	}{
+		{name: "fresh project"},
+		{name: "tests directory without status", createTestsDir: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tests := filepath.Join(dir, ".redgreen", "tests")
+			if tc.createTestsDir {
+				if err := os.MkdirAll(tests, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := locktest.NewRunner(generator.New()).Verify(context.Background(), dir)
+			if err == nil || !strings.Contains(err.Error(), "redgreen lock") ||
+				!strings.Contains(err.Error(), ".redgreen/tests") || strings.Contains(err.Error(), "no such file") {
+				t.Fatalf("Verify error = %v, want guidance to run redgreen lock first", err)
+			}
+			if _, err := os.Stat(filepath.Join(tests, "status.json")); !os.IsNotExist(err) {
+				t.Fatalf("Verify must not create status.json; stat error = %v", err)
+			}
+		})
+	}
+}
+
+func TestVerifyPreservesOtherStateErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		isDir   bool
+		want    string
+	}{
+		{name: "malformed JSON", content: "{", want: "parse test state:"},
+		{name: "state is a directory", isDir: true, want: "read test state:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			state := filepath.Join(dir, ".redgreen", "tests", "status.json")
+			if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.isDir {
+				if err := os.Mkdir(state, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(state, []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := locktest.NewRunner(generator.New()).Verify(context.Background(), dir)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "redgreen lock") {
+				t.Fatalf("Verify error = %v, want original %q diagnostic", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLockThenVerify(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, dir)

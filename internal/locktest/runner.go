@@ -322,6 +322,9 @@ func rankRepeats(recs []store.Record) {
 // pass and red while they still fail.
 func (r *Runner) Verify(ctx context.Context, dir string) (*Report, error) {
 	states, err := readState(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("no saved tests in %s; run %q first", testsDir, "redgreen lock <dir>")
+	}
 	if err != nil {
 		return nil, err
 	}
