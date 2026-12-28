@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -404,7 +405,13 @@ func isTestHeader(src, p string, line int) bool {
 	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	data, err := os.ReadFile(file)
+	f, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	// the first two lines are short; the project decides how big the file is
+	data, err := io.ReadAll(io.LimitReader(f, 256))
 	if err != nil {
 		return false
 	}
