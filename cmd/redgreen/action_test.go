@@ -382,3 +382,20 @@ func TestActionRunStepScrubsEnvironment(t *testing.T) {
 		})
 	}
 }
+
+func TestActionOnlyReportsAnExitCodeWhenCheckRan(t *testing.T) {
+	step := actionStep(t, "Fail with redgreen's exit code")
+	for code, want := range map[string]int{"": 0, "0": 0, "1": 1, "2": 2} {
+		out, err := runStep(t, step, t.TempDir(), []string{"CHECK_EXIT=" + code})
+		if want == 0 {
+			if err != nil || len(out) != 0 {
+				t.Errorf("CHECK_EXIT=%q: expected silent success, got %v, %s", code, err, out)
+			}
+			continue
+		}
+		exit, ok := err.(*exec.ExitError)
+		if !ok || exit.ExitCode() != want || !strings.Contains(string(out), "redgreen check exited with "+code) {
+			t.Errorf("CHECK_EXIT=%q: got %v, %s", code, err, out)
+		}
+	}
+}

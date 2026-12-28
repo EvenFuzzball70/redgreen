@@ -203,8 +203,8 @@ runs:
       env:
         CHECK_EXIT: ${{ steps.check.outputs.exit-code }}
       run: |
-        code="${CHECK_EXIT:-2}"
-        case "$code" in
-          0) exit 0 ;;
-          *) echo "::error::redgreen check exited with $code" >&2; exit "$code" ;;
+        # A setup failure skips check. Keep the original error without inventing an exit code.
+        case "$CHECK_EXIT" in
+          ""|0) exit 0 ;;
+          *) echo "::error::redgreen check exited with $CHECK_EXIT" >&2; exit "$CHECK_EXIT" ;;
         esac
