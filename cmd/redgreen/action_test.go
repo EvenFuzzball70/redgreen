@@ -372,6 +372,9 @@ func TestActionRunStepScrubsEnvironment(t *testing.T) {
 			env := []string{
 				"PATH=" + os.Getenv("PATH"),
 				"HOME=/home/runner",
+				"DOCKER_HOST=tcp://docker:2376",
+				"DOCKER_TLS_VERIFY=1",
+				"DOCKER_CERT_PATH=/certs/client",
 				"ACTIONS_RUNTIME_TOKEN=runtime-secret",
 				"GITHUB_TOKEN=token-secret",
 				"INPUT_PATH=.",
@@ -394,6 +397,11 @@ func TestActionRunStepScrubsEnvironment(t *testing.T) {
 			}
 			if !strings.Contains(string(envData), "HOME=/home/runner") || !strings.Contains(string(envData), "PATH=") {
 				t.Fatalf("PATH or HOME missing:\n%s", envData)
+			}
+			for _, docker := range []string{"DOCKER_HOST=tcp://docker:2376", "DOCKER_TLS_VERIFY=1", "DOCKER_CERT_PATH=/certs/client"} {
+				if !strings.Contains(string(envData), docker) {
+					t.Fatalf("%s missing:\n%s", docker, envData)
+				}
 			}
 			if args, _ := os.ReadFile(argsFile); string(args) != tc.wantArgs {
 				t.Fatalf("args = %q, want %q", args, tc.wantArgs)
