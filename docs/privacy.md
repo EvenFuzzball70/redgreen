@@ -1,9 +1,9 @@
 # What leaves your machine
 
-## What leaves your machine
-
 - Scanners run locally in containers. trivy fetches its vulnerability database, osv-scanner
-  queries osv.dev with package names and versions, and opengrep downloads its rule set.
+  queries osv.dev with package names and versions, and redgreen downloads the opengrep
+  registry rule set, caching it for 7 days (the opengrep container itself has no
+  network access).
 - The prove and lock stages make no AI calls and no network calls.
 - `redgreen triage` sends redacted finding details and a redacted slice of the flagged code to
   an AI CLI you already use and are logged into (currently Claude Code). That CLI runs with

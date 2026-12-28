@@ -1,9 +1,10 @@
 # Known limits
 
-## Known limits
-
-- opengrep runs from an image we build ourselves (see docker/opengrep/); it needs
-  network access to download its ruleset on each scan.
+- opengrep runs from an image we build ourselves (see docker/opengrep/) and its
+  container has no network access. redgreen downloads the registry ruleset itself,
+  pins it in the user cache and reuses it for 7 days, so network access is only
+  needed for the first scan and for a refresh once the cached copy is older than
+  that; if a refresh fails, the last good cached ruleset is used.
 - Oracles cover secrets, dependency versions, simple patterns and a few configuration rules
   (Dockerfile `USER` and `HEALTHCHECK`, GitHub workflow permissions). Other findings stay
   inconclusive.
