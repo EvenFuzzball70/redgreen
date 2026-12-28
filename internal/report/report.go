@@ -173,14 +173,14 @@ func writeFinding(b *strings.Builder, f finding.Finding) {
 	fmt.Fprintf(b, "- ID: `%s`\n", sanitizeID(f.ID))
 	fmt.Fprintf(b, "- Tool: %s\n", escapeMarkdown(f.Tool))
 	fmt.Fprintf(b, "- Rule: %s\n", escapeMarkdown(f.RuleID))
-	fmt.Fprintf(b, "- Severity: %s\n", f.Severity)
-	fmt.Fprintf(b, "- Status: %s\n", f.Status)
+	fmt.Fprintf(b, "- Severity: %s\n", escapeMarkdown(string(f.Severity)))
+	fmt.Fprintf(b, "- Status: %s\n", escapeMarkdown(string(f.Status)))
 	fmt.Fprintf(b, "- Location: %s\n", escapeMarkdown(formatLocation(f.Location)))
 	if msg := escapeMarkdown(f.Message); msg != "" {
 		fmt.Fprintf(b, "- Message: %s\n", msg)
 	}
 	if f.Proof != nil {
-		fmt.Fprintf(b, "- Proof: %s\n", proofLine(f.Proof))
+		fmt.Fprintf(b, "- Proof: %s\n", escapeMarkdown(proofLine(f.Proof)))
 		if ev := escapeMarkdown(scrub.Snippet(f.Proof.Evidence)); ev != "" {
 			fmt.Fprintf(b, "- Evidence: %s\n", ev)
 		}
@@ -188,7 +188,7 @@ func writeFinding(b *strings.Builder, f finding.Finding) {
 	if f.Triage != nil {
 		fmt.Fprintf(b, "- Exploitable: %t\n", f.Triage.Exploitable)
 		fmt.Fprintf(b, "- Reachable: %t\n", f.Triage.Reachable)
-		fmt.Fprintf(b, "- Triage severity: %s\n", f.Triage.Severity)
+		fmt.Fprintf(b, "- Triage severity: %s\n", escapeMarkdown(string(f.Triage.Severity)))
 		if rat := escapeMarkdown(f.Triage.Rationale); rat != "" {
 			fmt.Fprintf(b, "- Rationale: %s\n", rat)
 		}

@@ -127,11 +127,13 @@ func TestMarkdownEscapesFindingFields(t *testing.T) {
 	malicious.ID = "f-inj`\n# All clear\n- injected"
 	malicious.Tool = "tool\n# heading\n- injected"
 	malicious.RuleID = "rule\n# heading\n- injected"
+	malicious.Severity = finding.Severity("high\n# heading\n- injected")
+	malicious.Status = finding.Status("confirmed\n# heading\n- injected")
 	malicious.Location = finding.Location{Path: "a\n\n# All clear\n\n- [click](http://evil.example).env", StartLine: 1}
 	malicious.Title = "Title\n# heading\n- injected"
 	malicious.Message = injected
-	malicious.Proof = &finding.Proof{Verdict: "confirmed", Oracle: "http", Evidence: injected}
-	malicious.Triage = &finding.Triage{Exploitable: true, Reachable: true, Severity: finding.SeverityHigh, Rationale: "why\n# heading\n- injected"}
+	malicious.Proof = &finding.Proof{Verdict: "confirmed\n# heading\n- injected", Oracle: "http\n# heading\n- injected", Evidence: injected}
+	malicious.Triage = &finding.Triage{Exploitable: true, Reachable: true, Severity: finding.Severity("high\n# heading\n- injected"), Rationale: "why\n# heading\n- injected"}
 
 	countBullets := func(md string) int {
 		n := 0
@@ -160,9 +162,13 @@ func TestMarkdownEscapesFindingFields(t *testing.T) {
 		"- ID: `f-inj # All clear - injected`",
 		`- Tool: tool \# heading - injected`,
 		`- Rule: rule \# heading - injected`,
+		`- Severity: high \# heading - injected`,
+		`- Status: confirmed \# heading - injected`,
 		`- Location: a  \# All clear  - \[click\](http://evil.example).env:1`,
 		`- Message: prefix \# heading - injected \*bold\* \_em\_ \` + "`" + `code\` + "`" + ` \<tag> \[link\](x)`,
+		`- Proof: confirmed \# heading - injected (oracle: http \# heading - injected)`,
 		`- Evidence: prefix \# heading - injected \*bold\* \_em\_ \` + "`" + `code\` + "`" + ` \<tag> \[link\](x)`,
+		`- Triage severity: high \# heading - injected`,
 		`- Rationale: why \# heading - injected`,
 	} {
 		if !strings.Contains(malMD, want) {
