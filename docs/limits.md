@@ -13,7 +13,10 @@
   show that the request succeeds, or that middleware outside the file enforces the check, so
   these are never confirmed and get no lock test. Review each one.
   `redgreen sandbox` can replay them in Docker; see above.
-- Published documentation keys (ending in `EXAMPLE` or `EXAMPLEKEY`) are not reported.
+- Published documentation keys (ending in `EXAMPLE` or `EXAMPLEKEY`) are not reported when
+  nothing else on the line is assigned or quoted. A line that also holds a URL or a second
+  setting of 8 characters or more is reported, so that a secret cannot hide beside an example
+  key. Accept a false positive with `redgreen baseline`.
 - Finding ids come from the flagged code, so they survive line moves. Editing that line, renaming
   the file, or adding an identical line above it gives a new id. Ids from 0.5.x do not carry over:
   run `scan`, `prove` and `lock` again after upgrading.
