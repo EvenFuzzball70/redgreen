@@ -70,8 +70,8 @@ What changes for pull requests:
   checkout, as before.
 - If the base branch has no saved tests, no saved test runs on the pull request. The log says so.
 - The redgreen process gets only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, the Docker settings
-  (`DOCKER_HOST`, `DOCKER_CONFIG`, `DOCKER_CONTEXT`), proxy variables and `XDG_RUNTIME_DIR`.
-  Runner tokens are not passed on.
+  (`DOCKER_HOST`, `DOCKER_CONFIG`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`,
+  `DOCKER_CERT_PATH`), proxy variables and `XDG_RUNTIME_DIR`. Runner tokens are not passed on.
 - Symbolic links under the base branch's `.redgreen/tests/` are dropped.
 
 What still runs: a base-branch script can read any file in the pull request's checkout, and a

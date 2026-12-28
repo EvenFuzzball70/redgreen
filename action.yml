@@ -155,7 +155,8 @@ runs:
         # runner tokens such as ACTIONS_RUNTIME_TOKEN are not visible to them.
         keep=()
         for name in PATH HOME TMPDIR LANG LC_ALL DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT \
-          XDG_RUNTIME_DIR HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+          DOCKER_TLS_VERIFY DOCKER_CERT_PATH XDG_RUNTIME_DIR \
+          HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
           if [ -n "${!name+set}" ]; then
             keep+=("$name=${!name}")
           fi
