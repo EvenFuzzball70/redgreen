@@ -118,7 +118,7 @@ func checkDir(ctx context.Context, dir string, verify bool) (*checkSummary, erro
 	if err != nil {
 		return nil, err
 	}
-	findings, rep, err := writeReport(dir)
+	findings, rep, err := writeReport(dir, false)
 	if err != nil {
 		return nil, err
 	}

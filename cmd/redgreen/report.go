@@ -58,17 +58,27 @@ func runReport(_ context.Context, args []string) int {
 // reportDir merges triage and proof state into
 // dir/.redgreen/report.md and dir/.redgreen/report.sarif.
 func reportDir(dir string) (*reportSummary, error) {
-	_, s, err := writeReport(dir)
+	_, s, err := writeReport(dir, true)
 	return s, err
 }
 
 // writeReport is reportDir that also returns the merged findings, so the
-// check can judge them without reading the report back.
-func writeReport(dir string) ([]finding.Finding, *reportSummary, error) {
+// check can judge them without reading the report back. withTriage adds the
+// verdicts in triaged.json, a file the scanned project can write, so check
+// leaves it out.
+func writeReport(dir string, withTriage bool) ([]finding.Finding, *reportSummary, error) {
 	if err := statedir.Check(dir); err != nil {
 		return nil, nil, err
 	}
-	findings, scanned, err := loadReportFindings(dir)
+	var findings []finding.Finding
+	var scanned bool
+	var err error
+	if withTriage {
+		findings, scanned, err = loadReportFindings(dir)
+	} else {
+		findings, err = loadFindings(dir)
+		scanned = true
+	}
 	if err != nil {
 		return nil, nil, err
 	}
