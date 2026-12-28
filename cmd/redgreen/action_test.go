@@ -190,6 +190,8 @@ func baseStepEnv(path, sha string) []string {
 
 func TestActionPullRequestUsesBaseSavedTests(t *testing.T) {
 	const sub = "sub/app"
+	withoutBaseline := baseProject(nil)
+	delete(withoutBaseline, sub+"/.redgreen-baseline.json")
 	cases := map[string]struct {
 		head map[string]string
 		want map[string]string // expected .redgreen and baseline under sub/app
@@ -209,6 +211,7 @@ func TestActionPullRequestUsesBaseSavedTests(t *testing.T) {
 				sub + "/.redgreen/tests/b.sh": "touch marker\n",
 			}),
 		},
+		"deleted baseline": {head: withoutBaseline},
 		"edited baseline": {
 			head: baseProject(map[string]string{
 				sub + "/.redgreen-baseline.json": `{"accepted":[{"id":"f1"}]}` + "\n",
