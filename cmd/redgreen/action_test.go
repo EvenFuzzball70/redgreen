@@ -188,6 +188,25 @@ func baseStepEnv(path, sha string) []string {
 	)
 }
 
+func TestActionSarifCategory(t *testing.T) {
+	data, err := os.ReadFile("../../action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, steps, ok := strings.Cut(string(data), "\noutputs:")
+	if !ok {
+		t.Fatal("missing action outputs")
+	}
+	_, category, ok := strings.Cut(inputs, "\n  category:\n")
+	category, _, _ = strings.Cut(category, "\n\n")
+	if !ok || !strings.Contains(category, "default: redgreen") {
+		t.Error("category should default to redgreen")
+	}
+	if !strings.Contains(steps, "category: ${{ inputs.category }}") {
+		t.Error("the upload must use the configured category")
+	}
+}
+
 func TestActionPullRequestUsesBaseSavedTests(t *testing.T) {
 	const sub = "sub/app"
 	cases := map[string]struct {

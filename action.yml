@@ -24,6 +24,11 @@ inputs:
     required: false
     default: "true"
 
+  category:
+    description: SARIF category. Use a distinct value for each directory scanned in the same workflow.
+    required: false
+    default: redgreen
+
   trust-head-baseline:
     description: >-
       On pull requests the baseline is read from the base branch, so a pull
@@ -181,7 +186,7 @@ runs:
       continue-on-error: true
       with:
         sarif_file: ${{ steps.check.outputs.sarif-file }}
-        category: redgreen
+        category: ${{ inputs.category }}
 
     - name: Add report to job summary
       if: always()
