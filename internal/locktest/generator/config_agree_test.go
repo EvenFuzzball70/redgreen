@@ -34,6 +34,18 @@ func TestConfigAgreesWithOracle(t *testing.T) {
 			tool:    "opengrep", rule: "dockerfile.security.last-user-is-root.last-user-is-root",
 		},
 		{
+			name:    "dockerfile numeric zero spellings",
+			file:    "Dockerfile",
+			content: "FROM alpine:3.20\nUSER 00\n",
+			tool:    "checkov", rule: "CKV_DOCKER_3",
+		},
+		{
+			name:    "dockerfile plus zero with group",
+			file:    "Dockerfile",
+			content: "FROM alpine:3.20\nUSER +0:app\n",
+			tool:    "trivy", rule: "DS002",
+		},
+		{
 			name:    "dockerfile non-root user",
 			file:    "Dockerfile.prod",
 			content: "FROM alpine:3.20\nUSER app\n",
@@ -205,6 +217,41 @@ func proofResultForConfig(dir string, f finding.Finding) (proof.Result, error) {
 		}
 	}
 	return proof.Result{}, os.ErrNotExist
+}
+
+func TestConfigGeneratorStaysRedForNumericZeroUser(t *testing.T) {
+	dir := t.TempDir()
+	test, err := New().Generate(context.Background(), dir, finding.Finding{ID: "f"},
+		proof.Result{Reproducer: &proof.Reproducer{Kind: "config", Files: map[string]string{
+			"kind": "dockerfile-user-root", "path": "Dockerfile"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "lock.sh")
+	if err := os.WriteFile(script, test.Content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		content string
+		red     bool
+	}{
+		{"zero", "FROM alpine:3.20\nUSER 0\n", true},
+		{"double zero", "FROM alpine:3.20\nUSER 00\n", true},
+		{"plus zero", "FROM alpine:3.20\nUSER +0\n", true},
+		{"triple zero group", "FROM alpine:3.20\nUSER 000:app\n", true},
+		{"non-root", "FROM alpine:3.20\nUSER app\n", false},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(c.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", script)
+		cmd.Dir = dir
+		out, runErr := cmd.CombinedOutput()
+		if (runErr != nil) != c.red {
+			t.Fatalf("%s: red=%v want %v out=%s", c.name, runErr != nil, c.red, out)
+		}
+	}
 }
 
 func TestConfigGeneratorStaysRedForVariableOrEmptyUser(t *testing.T) {

@@ -112,11 +112,6 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 		return res, nil
 	}
 	region := regionSlice(lines, f.Location.StartLine, f.Location.EndLine)
-	if region == nil {
-		res.Verdict = VerdictRefuted
-		res.Evidence = fmt.Sprintf("%s:%d is past the end of the file", path, f.Location.StartLine)
-		return res, nil
-	}
 
 	end := f.Location.EndLine
 	if end < f.Location.StartLine {
@@ -199,6 +194,9 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 	case inFile == 0 && fromSnippet:
 		res.Verdict = VerdictRefuted
 		res.Evidence = fmt.Sprintf("the flagged code no longer appears in %s", path)
+	case inFile == 0 && region == nil:
+		res.Verdict = VerdictRefuted
+		res.Evidence = fmt.Sprintf("%s:%d is past the end of the file", path, f.Location.StartLine)
 	case inFile == 0:
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("the anchors come from the rule's message, not the flagged code, and none appear in %s", path)

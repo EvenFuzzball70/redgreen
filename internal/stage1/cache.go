@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
 	"github.com/Munawarhussain729/redgreen/internal/sarif"
@@ -16,7 +17,8 @@ import (
 // Cache stores each scanner's normalized findings under
 // <project>/.redgreen/cache, keyed by commit and file state + tool name/version +
 // image digest. Any change to the code under scan or to the scanner
-// itself produces a different key, so entries never go stale.
+// itself produces a different key; advisory tools additionally expire
+// after a maximum age.
 type Cache struct {
 	dir string
 }
@@ -39,7 +41,20 @@ func Key(commit, tool, version, digest string) string {
 
 // Load returns cached findings for one tool, or nil,false on a miss.
 func (c *Cache) Load(commit, tool, version, digest string) ([]finding.Finding, bool) {
-	data, err := os.ReadFile(c.path(commit, tool, version, digest))
+	return c.LoadFresh(commit, tool, version, digest, time.Time{}, 0)
+}
+
+// LoadFresh returns cached findings for one tool, or nil,false on a miss or
+// when maxAge > 0 and the entry is at least that old relative to now.
+func (c *Cache) LoadFresh(commit, tool, version, digest string, now time.Time, maxAge time.Duration) ([]finding.Finding, bool) {
+	p := c.path(commit, tool, version, digest)
+	if maxAge > 0 {
+		info, err := os.Stat(p)
+		if err != nil || now.Sub(info.ModTime()) >= maxAge {
+			return nil, false
+		}
+	}
+	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false
 	}

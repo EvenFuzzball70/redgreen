@@ -64,6 +64,10 @@ func TestConfigDockerfileUser(t *testing.T) {
 		{name: "user root", lines: []string{"FROM alpine:3.20", "USER root"}, verdict: VerdictConfirmed},
 		{name: "user 0", lines: []string{"FROM alpine:3.20", "USER 0"}, verdict: VerdictConfirmed},
 		{name: "user 0:0", lines: []string{"FROM alpine:3.20", "USER 0:0"}, verdict: VerdictConfirmed},
+		{name: "user 00", lines: []string{"FROM alpine:3.20", "USER 00"}, verdict: VerdictConfirmed},
+		{name: "user +0", lines: []string{"FROM alpine:3.20", "USER +0"}, verdict: VerdictConfirmed},
+		{name: "user 000:000", lines: []string{"FROM alpine:3.20", "USER 000:000"}, verdict: VerdictConfirmed},
+		{name: "user +00:app", lines: []string{"FROM alpine:3.20", "USER +00:app"}, verdict: VerdictConfirmed},
 		{name: "lowercase instruction", lines: []string{"from alpine:3.20", "user nobody"}, verdict: VerdictRefuted},
 		{name: "commented user ignored", lines: []string{"FROM alpine:3.20", "# USER app", "RUN echo hi"}, verdict: VerdictInconclusive},
 		{name: "multistage final has no user", lines: []string{

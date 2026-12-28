@@ -166,7 +166,7 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		registryPath = path
 		version += "+registry." + digest
 	}
-	if fs, ok := r.cache.Load(commit, t.name, version, digest); ok {
+	if fs, ok := r.cache.LoadFresh(commit, t.name, version, digest, time.Now(), t.cacheMaxAge); ok {
 		return fs, nil
 	}
 
