@@ -44,16 +44,10 @@ func (g depVersion) Generate(_ context.Context, _ string, f finding.Finding, res
 	fmt.Fprintf(&b, "pkg=%s\n", shellQuote(r.pkg))
 	fmt.Fprintf(&b, "lo=%s\n", shellQuote(m[1]))
 	fmt.Fprintf(&b, "hi=%s\n", shellQuote(m[2]))
-	fixed := strings.TrimSpace(res.Reproducer.Files["fixed"])
-	if fixed != "" && !plainVersion.MatchString(fixed) {
-		fixed = ""
-	}
+	fixed := normalizeFixedVersion(strings.TrimSpace(res.Reproducer.Files["fixed"]))
 	if filepath.Base(r.path) == "package-lock.json" {
 		fmt.Fprintf(&b, "fixed=%s\n", shellQuote(fixed))
-		fixedVersions := res.Reproducer.Files["fixedVersions"]
-		if fixedVersions != "" && !plainVersionList.MatchString(fixedVersions) {
-			fixedVersions = ""
-		}
+		fixedVersions := normalizeFixedVersionList(res.Reproducer.Files["fixedVersions"])
 		fmt.Fprintf(&b, "fixed_versions=%s\n", shellQuote(fixedVersions))
 		b.WriteString(lockfileScript)
 	} else {
@@ -71,7 +65,30 @@ func (g depVersion) Generate(_ context.Context, _ string, f finding.Finding, res
 }
 
 var plainVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z.+\-]*$`)
-var plainVersionList = regexp.MustCompile(`^[0-9][0-9A-Za-z.+\-]*(,[0-9][0-9A-Za-z.+\-]*)*$`)
+
+// The generated comparators expect a digit-leading version, as the go.mod
+// reader already strips the v from module pins. Keep the same whitelist after
+// removing exactly one optional v so invalid fixed metadata is still ignored.
+func normalizeFixedVersion(version string) string {
+	version = strings.TrimPrefix(version, "v")
+	if !plainVersion.MatchString(version) {
+		return ""
+	}
+	return version
+}
+
+// Normalize every entry independently. As before, any invalid entry rejects
+// the whole list, leaving the script to use the single fixed version or range.
+func normalizeFixedVersionList(versions string) string {
+	parts := strings.Split(versions, ",")
+	for i, version := range parts {
+		parts[i] = normalizeFixedVersion(version)
+		if parts[i] == "" {
+			return ""
+		}
+	}
+	return strings.Join(parts, ",")
+}
 
 // awkCompare orders two version components for the awk scripts below:
 // numbers by value, a pre-release ("-beta", "rc1") below the bare release,
