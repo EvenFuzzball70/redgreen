@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	// maxSuppressionFile bounds the files searched for inline markers.
-	maxSuppressionFile = 1 << 20
+	// maxSuppressionFile bounds the memory one configuration file may take.
+	// A larger file cannot be checked, so the tool fails rather than skip it.
+	maxSuppressionFile = 32 << 20
 	// maxSuppressedFiles bounds the extra mounts one scan may need.
 	maxSuppressedFiles = 200
 )
@@ -39,8 +40,11 @@ func neutralizedMounts(src, dir string, markers []string) ([]Mount, error) {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || info.Size() > maxSuppressionFile {
+		if err != nil {
 			return nil
+		}
+		if info.Size() > maxSuppressionFile {
+			return fmt.Errorf("%s is too large to check for inline ignores", path)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -57,8 +61,7 @@ func neutralizedMounts(src, dir string, markers []string) ([]Mount, error) {
 		if err != nil {
 			return err
 		}
-		// a colon would split the docker mount spec
-		if strings.Contains(rel, ":") || len(mounts) == maxSuppressedFiles {
+		if len(mounts) == maxSuppressedFiles {
 			return fmt.Errorf("cannot turn off the inline ignore in %s", rel)
 		}
 		out := filepath.Join(dir, strconv.Itoa(len(mounts)))

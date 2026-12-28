@@ -3,6 +3,7 @@ package stage1
 import (
 	"context"
 	"crypto/rand"
+	"encoding/csv"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -126,11 +127,7 @@ func (d *cliDocker) Run(ctx context.Context, opts RunOptions) error {
 		args = append(args, "-e", e)
 	}
 	for _, m := range opts.Mounts {
-		spec := m.Source + ":" + m.Target
-		if m.ReadOnly {
-			spec += ":ro"
-		}
-		args = append(args, "-v", spec)
+		args = append(args, mountArgs(m)...)
 	}
 	args = append(args, opts.Image)
 	args = append(args, opts.Args...)
@@ -147,6 +144,28 @@ func (d *cliDocker) Run(ctx context.Context, opts RunOptions) error {
 		return fmt.Errorf("docker run %s: %w: %s", opts.Image, err, lastLines(out, 5))
 	}
 	return nil
+}
+
+// mountArgs is the docker flag for one mount. A colon in a file name would
+// split the -v form, so such a mount is written with --mount, whose fields
+// are CSV.
+func mountArgs(m Mount) []string {
+	if !strings.Contains(m.Source+m.Target, ":") {
+		spec := m.Source + ":" + m.Target
+		if m.ReadOnly {
+			spec += ":ro"
+		}
+		return []string{"-v", spec}
+	}
+	fields := []string{"type=bind", "source=" + m.Source, "target=" + m.Target}
+	if m.ReadOnly {
+		fields = append(fields, "readonly")
+	}
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write(fields) // a strings.Builder does not fail
+	w.Flush()
+	return []string{"--mount", strings.TrimSuffix(b.String(), "\n")}
 }
 
 // remove force-deletes the one container called name. It runs on a fresh

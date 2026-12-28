@@ -275,7 +275,9 @@ func (r *Runner) mounts(t toolSpec, src, outDir, rulesDir string) []Mount {
 		// gitleaks reads .gitleaksignore from the scanned tree. Mask it with
 		// an empty file. Docker can only mount over a path that exists, and
 		// the source is read-only, so there is nothing to mask when it is absent.
-		if _, err := os.Lstat(filepath.Join(src, ".gitleaksignore")); err == nil {
+		// gitleaks does not read a directory, and a file cannot be mounted on one.
+		ignore := filepath.Join(src, ".gitleaksignore")
+		if _, err := os.Lstat(ignore); err == nil && !isDir(ignore) {
 			m = append(m, Mount{Source: filepath.Join(rulesDir, emptyFile), Target: "/src/.gitleaksignore", ReadOnly: true})
 		}
 	}
@@ -288,6 +290,13 @@ func (r *Runner) mounts(t toolSpec, src, outDir, rulesDir string) []Mount {
 		}
 	}
 	return m
+}
+
+// isDir follows links. A link that does not resolve on the host may still
+// resolve inside the container, so it does not count and stays masked.
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func (r *Runner) trivyDBDir() (string, error) {
