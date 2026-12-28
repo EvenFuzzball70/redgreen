@@ -1,7 +1,10 @@
 package stage1
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
 )
@@ -66,5 +69,27 @@ func TestCacheStoreLoad(t *testing.T) {
 	// a different digest must miss
 	if _, ok := c.Load("commit1", "gitleaks", "v1", "sha256:other"); ok {
 		t.Fatal("cache hit for different digest")
+	}
+}
+
+func TestCacheLoadFreshMaxAge(t *testing.T) {
+	c := NewCache(t.TempDir())
+	if err := c.Store("c", "trivy", "v1", "d", nil); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(c.dir, "trivy-"+Key("c", "trivy", "v1", "d")+".sarif")
+	now := time.Now()
+	if err := os.Chtimes(p, now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := c.LoadFresh("c", "trivy", "v1", "d", now.Add(23*time.Hour), 24*time.Hour); !ok {
+		t.Fatal("cache miss before max age")
+	}
+	if _, ok := c.LoadFresh("c", "trivy", "v1", "d", now.Add(24*time.Hour), 24*time.Hour); ok {
+		t.Fatal("cache hit at max age")
+	}
+	if _, ok := c.LoadFresh("c", "trivy", "v1", "d", now.Add(48*time.Hour), 0); !ok {
+		t.Fatal("unbounded LoadFresh should keep entry")
 	}
 }

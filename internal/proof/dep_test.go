@@ -410,6 +410,67 @@ func TestDepPrereleaseBelowFix(t *testing.T) {
 	}
 }
 
+// A package moved out of dependencies into optionalDependencies,
+// peerDependencies or overrides is still installed, so it is not refuted.
+func TestDepPackageJSONAltSections(t *testing.T) {
+	const msg = "Package: a\nInstalled Version: 1.0.0\nFixed Version: 2.0.0"
+	for _, tt := range []struct {
+		name    string
+		content string
+		verdict Verdict
+	}{
+		{"optionalDependencies pin", `{"optionalDependencies": {"a": "1.0.0"}}`, VerdictConfirmed},
+		{"peerDependencies pin", `{"peerDependencies": {"a": "1.0.0"}}`, VerdictConfirmed},
+		{"flat overrides pin", `{"overrides": {"a": "1.0.0"}}`, VerdictConfirmed},
+		{"nested overrides pin", `{"overrides": {"b": {"a": "1.0.0"}}}`, VerdictConfirmed},
+		{"optionalDependencies range", `{"optionalDependencies": {"a": "^1.0.0"}}`, VerdictInconclusive},
+		{"overrides wins over declared", `{"overrides": {"a": "2.0.0"}, "dependencies": {"a": "1.0.0"}}`, VerdictRefuted},
+		{"override selector keeps declared pin", `{"overrides": {"a": {"b": "9.9.9"}}, "dependencies": {"a": "1.0.0"}}`, VerdictConfirmed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeSource(t, dir, "package.json", tt.content)
+			res, err := depOracle{}.Prove(context.Background(), dir, depFinding("trivy", "package.json", msg))
+			if err != nil {
+				t.Fatalf("Prove: %v", err)
+			}
+			if res.Verdict != tt.verdict {
+				t.Fatalf("verdict = %s, want %s (evidence: %s)", res.Verdict, tt.verdict, res.Evidence)
+			}
+		})
+	}
+}
+
+// A range spec alongside an exact pin names no single version: the resolved
+// version could be anywhere in the range, so the finding is inconclusive.
+func TestDepPackageJSONRangeWithPin(t *testing.T) {
+	for _, tt := range []struct {
+		name, content, msg string
+		verdict            Verdict
+	}{
+		{"range and fixed pin", `{"dependencies": {"a": "^0.1.0"}, "optionalDependencies": {"a": "0.2.0"}}`,
+			"Package: a\nInstalled Version: 0.1.0\nFixed Version: 0.2.0", VerdictInconclusive},
+		{"range and fixed pin above 1.0", `{"dependencies": {"a": "^1.0.0"}, "optionalDependencies": {"a": "2.0.0"}}`,
+			"Package: a\nInstalled Version: 1.0.0\nFixed Version: 2.0.0", VerdictInconclusive},
+		{"range in a nested override", `{"dependencies": {"a": "0.2.0"}, "overrides": {"b": {"a": "^0.1.0"}}}`,
+			"Package: a\nInstalled Version: 0.1.0\nFixed Version: 0.2.0", VerdictInconclusive},
+		{"flat override still rules", `{"dependencies": {"a": "^1.0.0"}, "overrides": {"a": "2.0.0"}}`,
+			"Package: a\nInstalled Version: 1.0.0\nFixed Version: 2.0.0", VerdictRefuted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeSource(t, dir, "package.json", tt.content)
+			res, err := depOracle{}.Prove(context.Background(), dir, depFinding("trivy", "package.json", tt.msg))
+			if err != nil {
+				t.Fatalf("Prove: %v", err)
+			}
+			if res.Verdict != tt.verdict {
+				t.Fatalf("verdict = %s, want %s (evidence: %s)", res.Verdict, tt.verdict, res.Evidence)
+			}
+		})
+	}
+}
+
 // package.json ranges do not pin a version, so they cannot be confirmed.
 func TestDepPackageJSONRangeInconclusive(t *testing.T) {
 	const msg = "Package: lodash\nInstalled Version: 4.17.20\nFixed Version: 4.17.21"

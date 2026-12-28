@@ -149,6 +149,16 @@ function parse_dockerfile(    line, cur, cont, kw, rest, n, a) {
   close(f)
 }
 function final_stage_start(    i, last) { last = 0; for (i = 1; i <= inst_n; i++) if (inst_kw[i] == "FROM") last = i; return last + 1 }
+function is_root_user(name,    s, i, c) {
+  if (name == "root") return 1
+  s = name; sub(/^\+/, "", s)
+  if (s == "") return 0
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (index("0123456789", c) == 0 || c != "0") return 0
+  }
+  return 1
+}
 function docker_user_vuln(    i, start, last, val, name) {
   parse_dockerfile()
   start = final_stage_start(); last = ""
@@ -158,7 +168,7 @@ function docker_user_vuln(    i, start, last, val, name) {
   if (val ~ /\$/) return 1
   name = val; sub(/[: \t].*$/, "", name); name = trim(name)
   if (name == "") return 1
-  if (name == "root" || name == "0") return 1
+  if (is_root_user(name)) return 1
   return 0
 }
 function docker_healthcheck_vuln(    i, start, last, n, a) {
