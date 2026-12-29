@@ -47,6 +47,8 @@ type Runner struct {
 	docker DockerClient
 	cache  *Cache
 	tools  []toolSpec
+	// toolTimeout bounds image lookup/pull, rule preparation and each scan.
+	toolTimeout time.Duration
 	// commitHash resolves the scan target's HEAD; overridable in tests.
 	commitHash func(dir string) string
 	// fetchRegistry and now let tests stand in for the network and the clock
@@ -60,6 +62,7 @@ func NewRunner(d DockerClient, c *Cache) *Runner {
 		docker:        d,
 		cache:         c,
 		tools:         tools,
+		toolTimeout:   defaultToolTimeout,
 		commitHash:    gitHead,
 		fetchRegistry: fetchRegistryRules,
 		now:           time.Now,
@@ -142,6 +145,10 @@ func (r *Runner) Run(ctx context.Context, dir string) (*Result, error) {
 // may take 2 GB, so the cap keeps the whole run inside a laptop's memory.
 const maxParallelTools = 3
 
+// Allow cold image and vulnerability database downloads as well as a scan.
+// Each scanner gets the full budget after acquiring its parallelism slot.
+const defaultToolTimeout = 10 * time.Minute
+
 type toolOutcome struct {
 	findings []finding.Finding
 	err      error
@@ -149,6 +156,23 @@ type toolOutcome struct {
 
 // runTool returns the tool's findings; the error is the skip reason.
 func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([]finding.Finding, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.toolTimeout)
+	defer cancel()
+
+	fs, err := r.runToolWithContext(ctx, t, src, commit)
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
+		return nil, fmt.Errorf("%s timed out: %w", t.name, ctx.Err())
+	case context.Canceled:
+		return nil, fmt.Errorf("%s canceled: %w", t.name, ctx.Err())
+	}
+	return fs, err
+}
+
+func (r *Runner) runToolWithContext(ctx context.Context, t toolSpec, src, commit string) ([]finding.Finding, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	digest, err := r.docker.ImageDigest(ctx, t.image)
 	if err != nil {
 		return nil, fmt.Errorf("image unavailable: %w", err)
@@ -167,6 +191,9 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		}
 		registryPath = path
 		version += "+registry." + digest
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if fs, ok := r.cache.LoadFresh(commit, t.name, version, digest, time.Now(), t.cacheMaxAge); ok {
 		return fs, nil
@@ -221,6 +248,9 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		mounts = append(mounts, Mount{Source: registryPath, Target: registryMount, ReadOnly: true})
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	runErr := r.docker.Run(ctx, RunOptions{
 		Image:   t.image,
 		Args:    t.args,
@@ -228,6 +258,12 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		Env:     append([]string{"HOME=/tmp"}, t.env...),
 		Mounts:  mounts,
 	})
+
+	// A canceled or timed-out scanner may have left a readable but incomplete
+	// report. Never treat that as a completed scan or cache it.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	fs, parsed, err := collectSARIF(outDir)
 	if len(fs) == 0 {
@@ -256,6 +292,9 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		if t.name == "checkov" {
 			fs[i].Location.Path = strings.TrimPrefix(normalizePath(fs[i].Location.Path), "src/")
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	// Caching is best-effort; a write failure must not lose the scan.
 	_ = r.cache.Store(commit, t.name, version, digest, fs)

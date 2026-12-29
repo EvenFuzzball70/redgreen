@@ -56,7 +56,9 @@ Full command reference, the baseline and exit codes: [docs/usage.md](docs/usage.
 
 1. **Find.** gitleaks, trivy, osv-scanner, checkov and opengrep run as containers with the source
    mounted read-only, all capabilities dropped, and no network unless the tool needs it. Results
-   merge into one deduplicated SARIF file.
+   merge into one deduplicated SARIF file. Each scanner has a ten-minute time limit for image
+   lookup/pull, rule setup and scanning; a timeout skips that tool by name without treating or
+   caching partial reports as completed scans.
 2. **Prove.** Oracles re-read the code and lockfiles. Secrets are checked by rule shape and entropy,
    dependencies by installed version against the affected range, and patterns by re-checking the
    flagged construct. A finding that no oracle can judge stays `inconclusive`. Nothing is confirmed
