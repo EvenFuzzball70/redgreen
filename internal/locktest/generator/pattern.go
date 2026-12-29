@@ -36,12 +36,11 @@ func (g pattern) Generate(_ context.Context, dir string, f finding.Finding, res 
 	}
 	expected := fmt.Sprintf("construct still present: %s", strings.TrimSpace(r.pattern))
 	allowed := allowedMatches(dir, r.path, r.pattern, r.rank)
-	movedPattern, movedFixed, allowedMoved := r.pattern, false, allowed
+	movedPattern, movedFixed := r.pattern, false
 	if line := flaggedLine(dir, r.path, r.line); line != "" {
 		movedPattern, movedFixed = line, true
-		allowedMoved = allowedFixed(dir, r.path, line, r.rank)
 	}
-	content := presentScript(f.ID, "pattern", r.path, r.pattern, movedPattern, movedFixed, allowed, allowedFlat(dir, r.path, r.pattern, r.rank), allowedMoved, matchesElsewhere(dir, r.path, movedPattern, movedFixed), res.Reproducer.Command, expected)
+	content := presentScript(f.ID, "pattern", r.path, r.pattern, movedPattern, movedFixed, allowed, allowedFlat(dir, r.path, r.pattern, r.rank), matchesElsewhere(dir, r.path, movedPattern, movedFixed), res.Reproducer.Command, expected)
 	t := locktest.Test{
 		Path:    testName(f, "pattern"),
 		Content: []byte(content),

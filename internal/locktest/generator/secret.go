@@ -28,7 +28,7 @@ func (g secretRegex) Generate(_ context.Context, dir string, f finding.Finding, 
 	}
 	expected := fmt.Sprintf("still present: %s", strings.TrimSpace(r.pattern))
 	allowed := allowedMatches(dir, r.path, r.pattern, r.rank)
-	content := presentScript(f.ID, "secret-regex", r.path, r.pattern, r.pattern, false, allowed, allowedFlat(dir, r.path, r.pattern, r.rank), allowed, matchesElsewhere(dir, r.path, r.pattern, false), res.Reproducer.Command, expected)
+	content := presentScript(f.ID, "secret-regex", r.path, r.pattern, r.pattern, false, allowed, allowedFlat(dir, r.path, r.pattern, r.rank), matchesElsewhere(dir, r.path, r.pattern, false), res.Reproducer.Command, expected)
 	t := locktest.Test{
 		Path:    testName(f, "secret-regex"),
 		Content: []byte(content),

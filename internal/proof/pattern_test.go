@@ -84,7 +84,7 @@ func TestPatternProve(t *testing.T) {
 			name: "file gone",
 			path: "other/file.go", line: 1,
 			msg:     `Detected "fmt.Sprintf" usage`,
-			verdict: VerdictRefuted,
+			verdict: VerdictInconclusive, // the construct is still in internal/db/q.go, so the file may have moved
 		},
 		{
 			name: "line past end, construct still earlier",
