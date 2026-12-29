@@ -187,7 +187,9 @@ END {
   if (base == "go.mod") {
     for (r = 1; r <= nrep; r++) {
       if (rl[r] != "" && rl[r] != req) continue
-      if (rr[r] != "") print ver(rr[r])
+      # a local-path replacement has no version: say so, never "no pin"
+      if (rr[r] == "") { print "local"; exit }
+      print ver(rr[r])
       exit
     }
     if (req != "") print ver(req)
@@ -201,6 +203,10 @@ END {
   if (best != "") print best
 }
 ' "$ver_file" || true)
+if [ "$ver" = "local" ]; then
+  echo "$pkg is replaced by a local path; its version cannot be checked" >&2
+  exit 1
+fi
 if [ -z "$ver" ]; then
   echo fixed
   exit 0

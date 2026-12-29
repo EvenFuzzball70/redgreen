@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/Munawarhussain729/redgreen/internal/projectfile"
 	"github.com/Munawarhussain729/redgreen/internal/proof"
 	"github.com/Munawarhussain729/redgreen/internal/scrub"
 )
@@ -137,7 +137,7 @@ func allowedMatches(dir, path, pattern string, rank int) int {
 	if err != nil {
 		return 0
 	}
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
@@ -196,7 +196,7 @@ func flatCount(data, pattern string) int {
 // allowedFlat is allowedMatches for the flattened file: the matches there
 // now, less this finding's rank among the flagged ones.
 func allowedFlat(dir, path, pattern string, rank int) int {
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
@@ -225,7 +225,7 @@ func flaggedLine(dir, path string, line int) string {
 	if line < 1 {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return ""
 	}
@@ -240,25 +240,10 @@ func flaggedLine(dir, path string, line int) string {
 	return text
 }
 
-// allowedFixed is allowedMatches for a fixed-string line match.
-func allowedFixed(dir, path, needle string, rank int) int {
-	data, err := os.ReadFile(filepath.Join(dir, path))
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
-		if strings.Contains(line, needle) {
-			n++
-		}
-	}
-	return max(n-rank, 0)
-}
-
 // matchesElsewhere counts the lines outside path that already match
 // pattern, with the same grep the script runs.
 func matchesElsewhere(dir, path, pattern string, fixed bool) int {
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
@@ -291,7 +276,7 @@ func matchesElsewhere(dir, path, pattern string, fixed bool) int {
 // pattern, while more than flat matches remain once the file is flattened,
 // or while matches outside path exceed elsewhere (or allowedMoved+elsewhere
 // when path is gone).
-func presentScript(id, kind, path, pattern, movedPattern string, movedFixed bool, allowed, flat, allowedMoved, elsewhere int, cmd []string, found string) string {
+func presentScript(id, kind, path, pattern, movedPattern string, movedFixed bool, allowed, flat, elsewhere int, cmd []string, found string) string {
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString(header(id, kind, cmd))
@@ -328,7 +313,9 @@ func presentScript(id, kind, path, pattern, movedPattern string, movedFixed bool
 	fmt.Fprintf(&b, "    echo %s >&2\n", shellQuote("file moved, "+found))
 	b.WriteString("    exit 1\n  fi\nelse\n")
 	fmt.Fprintf(&b, "  count=$(($(LC_ALL=C grep -rh%sI %s -- %s . 2>/dev/null | wc -l)))\n", mode, skippedDirs, movedRef)
-	fmt.Fprintf(&b, "  if [ \"$count\" -gt %d ]; then\n", allowedMoved+elsewhere)
+	// the file is gone, so the allowance counted in it no longer applies:
+	// any copy beyond the ones already outside it is the flagged code moved
+	fmt.Fprintf(&b, "  if [ \"$count\" -gt %d ]; then\n", elsewhere)
 	fmt.Fprintf(&b, "    echo %s >&2\n", shellQuote("file moved, "+found))
 	b.WriteString("    exit 1\n  fi\nfi\necho fixed\n")
 	return b.String()

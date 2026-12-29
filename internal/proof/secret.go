@@ -88,9 +88,7 @@ func (o secretOracle) Prove(ctx context.Context, dir string, f finding.Finding) 
 	lines, err := readLines(dir, path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		res.Verdict = VerdictRefuted
-		res.Evidence = fmt.Sprintf("%s no longer exists", path)
-		return res, nil
+		return missingSecret(res, dir, path, f), nil
 	case err != nil:
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("cannot read %s: %v", path, err)

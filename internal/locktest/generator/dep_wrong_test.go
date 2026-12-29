@@ -226,3 +226,16 @@ func TestDepScriptLeadingVFixedVersions(t *testing.T) {
 		})
 	}
 }
+
+// A module replaced by a local path has no pinned version, so the lock test
+// cannot say it is fixed.
+func TestDepGoModLocalReplaceIsNotFixed(t *testing.T) {
+	red, err := runDepLock(t, map[string]string{"go.mod": "module m\n\nrequire example.com/a v1.0.0\n\nreplace example.com/a => ../a\n"},
+		map[string]string{"path": "go.mod", "package": "example.com/a", "fixed": "1.1.0", "range": "0..1.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !red {
+		t.Fatal("local replace passed as fixed")
+	}
+}

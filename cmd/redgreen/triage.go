@@ -316,7 +316,11 @@ func saveTriaged(dir string, findings []finding.Finding) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(out, append(data, '\n'), 0o644)
+	data = append(data, '\n')
+	if err := os.WriteFile(out, data, 0o644); err != nil {
+		return err
+	}
+	return recordTriage(dir, data)
 }
 
 type statusCounts struct {

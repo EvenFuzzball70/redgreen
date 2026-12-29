@@ -130,10 +130,13 @@ func loadReportFindings(dir string) (findings []finding.Finding, scanned bool, e
 	var doc triagedDoc
 	data, err := os.ReadFile(filepath.Join(dir, triagedFile))
 	switch {
-	case err == nil:
+	case err == nil && triageTrusted(dir, data):
 		if err := json.Unmarshal(data, &doc); err != nil {
 			return nil, false, err
 		}
+	case err == nil:
+		// not written by this machine's triage: a project may have committed it
+		data = nil
 	case !os.IsNotExist(err):
 		return nil, false, err
 	}
