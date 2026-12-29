@@ -3,7 +3,6 @@ package generator
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
 	"github.com/Munawarhussain729/redgreen/internal/locktest"
+	"github.com/Munawarhussain729/redgreen/internal/projectfile"
 	"github.com/Munawarhussain729/redgreen/internal/proof"
 )
 
@@ -60,7 +60,7 @@ func knownVulnerableConfigs(dir, target, kind string) []string {
 		return nil
 	}
 	target = filepath.ToSlash(filepath.Clean(target))
-	if _, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(target))); err != nil {
+	if _, err := projectfile.ReadRegular(dir, target); err != nil {
 		return nil
 	}
 	script := "kind=" + shellQuote(kind) + "\n" + configVulnFunc + configCandidatesFunc + `
