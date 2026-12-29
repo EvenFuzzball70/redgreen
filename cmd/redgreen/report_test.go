@@ -13,6 +13,7 @@ import (
 )
 
 func TestRunReportUsesTriagedAndMergesProofs(t *testing.T) {
+	t.Setenv("REDGREEN_CACHE_DIR", t.TempDir())
 	dir := t.TempDir()
 	rg := filepath.Join(dir, ".redgreen")
 	if err := os.MkdirAll(rg, 0o755); err != nil {
@@ -29,6 +30,9 @@ func TestRunReportUsesTriagedAndMergesProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rg, "triaged.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordTriage(dir, data); err != nil {
 		t.Fatal(err)
 	}
 
