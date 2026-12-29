@@ -50,3 +50,22 @@ func TestLastLinesDropsProgressRedraws(t *testing.T) {
 		t.Errorf("lastLines = %q", got)
 	}
 }
+
+// checkov honours its inline skip annotations and downgrades the finding
+// to a warning, so both spellings must be broken in project files.
+func TestCheckovSkipMarkersAreNeutralized(t *testing.T) {
+	for _, tl := range tools {
+		if tl.name != "checkov" {
+			continue
+		}
+		for _, want := range []string{"checkov:skip", "checkov.io/skip"} {
+			found := false
+			for _, m := range tl.neutralize {
+				found = found || m == want
+			}
+			if !found {
+				t.Errorf("checkov does not neutralize %q: %v", want, tl.neutralize)
+			}
+		}
+	}
+}

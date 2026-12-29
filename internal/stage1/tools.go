@@ -101,6 +101,9 @@ var tools = []toolSpec{
 		// --config-file keeps a project's .checkov.yaml from skipping checks.
 		rules:     true,
 		appliesTo: hasInfrastructure,
+		// checkov honours inline skips and reports the finding as a
+		// warning instead of an error, so both annotation spellings are broken.
+		neutralize: []string{"checkov:skip", "checkov.io/skip"},
 		args: []string{
 			"-d", "/src", "-o", "sarif",
 			"--output-file-path", "/out", "--soft-fail",

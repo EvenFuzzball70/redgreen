@@ -8,23 +8,24 @@ import (
 )
 
 // A large file must not keep its inline ignore live.
-func TestNeutralizedMountsCoversLargeFiles(t *testing.T) {
+func TestNeutralizedTreeCoversLargeFiles(t *testing.T) {
 	src, dir := t.TempDir(), t.TempDir()
 	body := "#trivy:ignore:*\nresource {}\n" + strings.Repeat("# padding\n", 200_000)
 	if err := os.WriteFile(filepath.Join(src, "main.tf"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mounts, err := neutralizedMounts(src, dir, []string{"trivy:ignore"})
+	root, err := neutralizedTree(src, dir, []string{"trivy:ignore"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mounts) != 1 {
-		t.Fatalf("mounts = %+v", mounts)
+	got, _ := os.ReadFile(filepath.Join(root, "main.tf"))
+	if strings.Contains(string(got), "trivy:ignore") {
+		t.Fatal("large file kept its marker")
 	}
 }
 
 // Too large to rewrite means the scan cannot be trusted, so it fails.
-func TestNeutralizedMountsRefusesHugeFiles(t *testing.T) {
+func TestNeutralizedTreeRefusesHugeFiles(t *testing.T) {
 	src, dir := t.TempDir(), t.TempDir()
 	path := filepath.Join(src, "main.tf")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
@@ -33,7 +34,7 @@ func TestNeutralizedMountsRefusesHugeFiles(t *testing.T) {
 	if err := os.Truncate(path, maxSuppressionFile+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := neutralizedMounts(src, dir, []string{"trivy:ignore"}); err == nil {
+	if _, err := neutralizedTree(src, dir, []string{"trivy:ignore"}); err == nil {
 		t.Fatal("a file over the limit was skipped without an error")
 	}
 }

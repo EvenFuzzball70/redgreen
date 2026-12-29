@@ -207,19 +207,19 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 	if err := writeRules(rulesDir); err != nil {
 		return nil, err
 	}
-	mounts := r.mounts(t, src, outDir, rulesDir)
+	scanSrc := src
 	if len(t.neutralize) > 0 {
 		dir, err := os.MkdirTemp("", "redgreen-clean-")
 		if err != nil {
 			return nil, err
 		}
 		defer os.RemoveAll(dir)
-		clean, err := neutralizedMounts(src, dir, t.neutralize)
+		scanSrc, err = neutralizedTree(src, dir, t.neutralize)
 		if err != nil {
 			return nil, err
 		}
-		mounts = append(mounts, clean...)
 	}
+	mounts := r.mounts(t, scanSrc, outDir, rulesDir)
 	if t.registry {
 		mounts = append(mounts, Mount{Source: registryPath, Target: registryMount, ReadOnly: true})
 	}
