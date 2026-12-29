@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/Munawarhussain729/redgreen/internal/locktest/store"
 )
@@ -18,7 +17,7 @@ type Target struct {
 // Candidates returns the findings the prove stage left as suspected: the
 // auth rules, which no oracle can confirm statically.
 func Candidates(dir string) ([]Target, error) {
-	recs, err := store.Load(filepath.Join(dir, ".redgreen", "proofs.json"))
+	recs, err := store.Load(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read proofs (run prove first): %w", err)
 	}

@@ -55,8 +55,8 @@ func TestCandidatesReadsEveryProofsShape(t *testing.T) {
 		want Target
 	}{
 		{"envelope", `{"results":[` + suspect + `]}`, want},
-		{"findingId", `{"results":[{"findingId":"a","result":{"oracle":"suspect"}}]}`, Target{FindingID: "a"}},
-		{"bare array", `[` + suspect + `]`, want},
+		{"findingId", `{"results":[{"finding":{"ruleId":"r","location":{"path":"server.js","startLine":7}},"result":{"findingId":"a","oracle":"suspect","verdict":"inconclusive"}}]}`, Target{FindingID: "a", Path: "server.js", Line: 7, RuleID: "r"}},
+		{"bare array", `[{"findingId":"a","oracle":"suspect","verdict":"inconclusive"}]`, Target{FindingID: "a"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
