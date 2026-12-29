@@ -16,7 +16,8 @@ var (
 	vendorTokenPattern     = regexp.MustCompile(`\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|sk-[A-Za-z0-9_\-]{16,}|xox[abeoprs]-[A-Za-z0-9\-]{10,}|eyJ[A-Za-z0-9_\-]{5,}\.eyJ[A-Za-z0-9_\-]*\.[A-Za-z0-9_\-]*|AIza[A-Za-z0-9_\-]{30,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_\-]{16,}|github_pat_[A-Za-z0-9_]{20,})`)
 	webhookPattern         = regexp.MustCompile(`(/services/)T[A-Z0-9]{2,}/B[A-Z0-9]{2,}/[A-Za-z0-9_\-]+`)
 	privateKeyPattern      = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
-	urlCredPattern         = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s@]+:)([^@\s/]+)(@)`)
+	urlCredPattern         = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s@]+:)([^\s/]+)(@)`)
+	base64Pattern          = regexp.MustCompile(`[A-Za-z0-9+/]{24,}={0,2}`)
 )
 
 const redacted = "[REDACTED]"
@@ -56,6 +57,13 @@ func Redact(s string) string {
 		}
 		return m[:valStart-loc[0]] + redacted
 	})
+	// base64 uses '+', '/' and '=', which split the long-token pass below
+	out = base64Pattern.ReplaceAllStringFunc(out, func(m string) string {
+		if strings.ContainsAny(m, "+=") && hasLetterAndDigit(m) {
+			return redacted
+		}
+		return m
+	})
 	out = longTokenPattern.ReplaceAllStringFunc(out, func(m string) string {
 		if looksLikeIdentifier(m) {
 			return m
@@ -76,6 +84,20 @@ func preserveLines(s string) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+func hasLetterAndDigit(s string) bool {
+	var letter, digit bool
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+			letter = true
+		case c >= '0' && c <= '9':
+			digit = true
+		}
+	}
+	return letter && digit
 }
 
 func looksLikeIdentifier(s string) bool {

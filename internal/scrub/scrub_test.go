@@ -82,3 +82,39 @@ func TestEmptyStaysEmpty(t *testing.T) {
 		t.Fatal("empty input must stay empty")
 	}
 }
+
+func TestTextRemovesURLPasswordWithAt(t *testing.T) {
+	pw := "hunter" + "2@" + "Swordfish9"
+	in := "postgres://app:" + pw + "@db.internal/app"
+	want := "postgres://app:" + Placeholder + "@db.internal/app"
+	if got := Text(in); got != want {
+		t.Fatalf("Text(%q) = %q, want %q", in, got, want)
+	}
+}
+
+func TestTextRemovesUnlabelledBase64(t *testing.T) {
+	// standard base64 with '+' and '=' padding: a value no label names
+	secret := "Qz8kP2mLx9Vb" + "+Rt7wNc4/Hj0" + "Yd6Kq1Sa5Fe3" + "Gu8Io="
+	for _, in := range []string{
+		"blob " + secret,
+		`"data": "` + secret + `"`,
+	} {
+		got := Text(in)
+		if strings.Contains(got, secret) || strings.Contains(got, "Qz8kP2mLx9Vb") {
+			t.Fatalf("Text kept unlabelled base64: %q", got)
+		}
+	}
+}
+
+func TestTextKeepsPathsAndHashes(t *testing.T) {
+	for _, in := range []string{
+		"github.com/Munawarhussain729/redgreen/internal/scrub/scrub_test.go",
+		"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+		"Package 'github.com/aws/aws-sdk-go-v2/service/s3@v1.2.3' is vulnerable",
+		"version 1.0.0+20130313144700 released",
+	} {
+		if got := Text(in); got != in {
+			t.Errorf("Text(%q) = %q, want unchanged", in, got)
+		}
+	}
+}

@@ -10,7 +10,7 @@
   read-only file tools inside a temporary redacted copy of the project, not the project itself.
   The copy leaves out `.env*`, key and credential files, symlinks, binaries and large files, and
   is deleted after the run. Redaction is pattern-based and can miss a secret with an unusual
-  format or name, so skip `triage` on code you cannot share with that provider. redgreen never reads or forwards your login tokens. The scanned
+  format or name (see the redaction limits in `docs/limits.md`), so skip `triage` on code you cannot share with that provider. redgreen never reads or forwards your login tokens. The scanned
   project's own Claude settings, hooks and MCP servers are not loaded; your user settings are,
   so permissions you granted there still apply.
 - With `--local-model`, `redgreen triage` first sends the same redacted prompt to a model on
