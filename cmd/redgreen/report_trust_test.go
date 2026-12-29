@@ -81,3 +81,41 @@ func TestReportAppliesTriageThisMachineWrote(t *testing.T) {
 		t.Fatalf("dismissed=%d untriaged=%d, want 1 0", s.Dismissed, s.Untriaged)
 	}
 }
+
+// Without a user cache, triage still saves its file.
+func TestSaveTriagedWithoutUserCache(t *testing.T) {
+	for _, name := range []string{"REDGREEN_CACHE_DIR", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(name, "")
+	}
+	dir := t.TempDir()
+	if err := saveTriaged(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, triagedFile)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Triage saved through a symlinked path counts for the real path too.
+func TestReportTriageFollowsSymlinkedProjectPath(t *testing.T) {
+	t.Setenv("REDGREEN_CACHE_DIR", t.TempDir())
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	kept := setupTriageReport(t, dir)
+	kept.Status = finding.StatusDismissed
+	kept.Triage = &finding.Triage{Rationale: "not used"}
+	if err := saveTriaged(link, []finding.Finding{kept}); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := reportDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Dismissed != 1 {
+		t.Fatalf("dismissed=%d, want 1", s.Dismissed)
+	}
+}
