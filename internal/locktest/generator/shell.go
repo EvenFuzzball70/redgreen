@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/Munawarhussain729/redgreen/internal/projectfile"
 	"github.com/Munawarhussain729/redgreen/internal/proof"
 	"github.com/Munawarhussain729/redgreen/internal/scrub"
 )
@@ -137,7 +137,7 @@ func allowedMatches(dir, path, pattern string, rank int) int {
 	if err != nil {
 		return 0
 	}
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
@@ -196,7 +196,7 @@ func flatCount(data, pattern string) int {
 // allowedFlat is allowedMatches for the flattened file: the matches there
 // now, less this finding's rank among the flagged ones.
 func allowedFlat(dir, path, pattern string, rank int) int {
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
@@ -225,7 +225,7 @@ func flaggedLine(dir, path string, line int) string {
 	if line < 1 {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return ""
 	}
@@ -242,7 +242,7 @@ func flaggedLine(dir, path string, line int) string {
 
 // allowedFixed is allowedMatches for a fixed-string line match.
 func allowedFixed(dir, path, needle string, rank int) int {
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
@@ -258,7 +258,7 @@ func allowedFixed(dir, path, needle string, rank int) int {
 // matchesElsewhere counts the lines outside path that already match
 // pattern, with the same grep the script runs.
 func matchesElsewhere(dir, path, pattern string, fixed bool) int {
-	data, err := os.ReadFile(filepath.Join(dir, path))
+	data, err := projectfile.ReadRegular(dir, path)
 	if err != nil {
 		return 0
 	}
