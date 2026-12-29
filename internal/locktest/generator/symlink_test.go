@@ -31,8 +31,8 @@ func TestGeneratorReadsDoNotFollowLinks(t *testing.T) {
 	if n := allowedMatches(dir, "linked.txt", "pattern", 0); n != 0 {
 		t.Errorf("allowedMatches counted lines behind a link: %d", n)
 	}
-	if n := allowedFixed(dir, "dirlink/notes.txt", "pattern", 0); n != 0 {
-		t.Errorf("allowedFixed counted lines behind a link: %d", n)
+	if n := allowedFlat(dir, "dirlink/notes.txt", "pattern", 0); n != 0 {
+		t.Errorf("allowedFlat counted lines behind a directory link: %d", n)
 	}
 	if n := allowedFlat(dir, "linked.txt", "pattern", 0); n != 0 {
 		t.Errorf("allowedFlat counted lines behind a link: %d", n)

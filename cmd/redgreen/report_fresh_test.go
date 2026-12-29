@@ -14,6 +14,7 @@ import (
 // A report starts from the latest scan: older triage and proofs apply only to
 // findings still in it, and only a proof can confirm one.
 func TestReportUsesLatestScanAndOnlyProofsConfirm(t *testing.T) {
+	t.Setenv("REDGREEN_CACHE_DIR", t.TempDir())
 	dir := t.TempDir()
 	rg := filepath.Join(dir, ".redgreen")
 	if err := os.MkdirAll(rg, 0o755); err != nil {
@@ -42,6 +43,9 @@ func TestReportUsesLatestScanAndOnlyProofsConfirm(t *testing.T) {
 	gone.ID, gone.Status = "gone-id", finding.StatusDismissed
 
 	triaged, _ := json.Marshal(triagedDoc{Findings: []finding.Finding{kept, gone}})
+	if err := recordTriage(dir, triaged); err != nil {
+		t.Fatal(err)
+	}
 	proofs := `{"results":[{"finding":{"id":"gone-id"},"result":{"findingId":"gone-id","verdict":"confirmed"}}]}`
 	for name, data := range map[string][]byte{"findings.sarif": scanned, "triaged.json": triaged, "proofs.json": []byte(proofs)} {
 		if err := os.WriteFile(filepath.Join(rg, name), data, 0o644); err != nil {

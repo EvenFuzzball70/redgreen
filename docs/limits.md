@@ -50,6 +50,15 @@
   version are unchanged. Verdicts are kept in redgreen's user cache, not in the project, so a
   committed file cannot dismiss a finding. A verdict can outlive a change to code outside the
   finding's context, so use `triage` again after such a change.
+- `report` applies `.redgreen/triaged.json` only when this machine's `triage` wrote it (a digest
+  is kept in the user cache). A triaged file committed in the project is ignored, so it cannot
+  set a status or severity in `report.md` or `report.sarif`. Editing the file by hand also
+  makes `report` ignore it; run `triage` again.
+- A flagged file that is renamed or moved keeps its finding: the secret or code is searched for
+  across the project, and while it remains the finding is `inconclusive` and a saved test stays
+  red. A file that is deleted, with nothing like the flagged value or code left in the working
+  tree, is `refuted`. That covers the working tree only: a deleted secret may still be in git
+  history, so rotate it.
 - Secret values are not written under `.redgreen/`: findings, proofs, triage state, reports
   and generated tests hold a `<redacted>` placeholder in place of a detected value. State
   written by 0.5.1 may still hold one, so delete `.redgreen/` and run `scan`, `prove` and

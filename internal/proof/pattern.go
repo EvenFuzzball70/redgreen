@@ -98,9 +98,7 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 	lines, err := readLines(dir, path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		res.Verdict = VerdictRefuted
-		res.Evidence = fmt.Sprintf("%s no longer exists", path)
-		return res, nil
+		return missingPattern(res, dir, path, f), nil
 	case err != nil:
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("cannot read %s: %v", path, err)
@@ -126,12 +124,7 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 	// message quotes. Only snippet anchors may refute — message prose
 	// matching nothing proves the anchors were wrong, not that the
 	// construct is gone.
-	anchors := patternAnchors(f.Message)
-	fromSnippet := false
-	if snippet := strings.TrimSpace(f.Properties["snippet"]); snippet != "" {
-		anchors = snippetLines(snippet)
-		fromSnippet = true
-	}
+	anchors, fromSnippet := findingAnchors(f)
 	if len(anchors) == 0 {
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("the %s report carries no construct to re-check", f.RuleID)
