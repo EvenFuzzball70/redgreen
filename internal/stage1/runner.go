@@ -177,11 +177,8 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		return nil, err
 	}
 	defer os.RemoveAll(outDir)
-	// The container runs as the invoking uid, so this is enough for it
-	// to write /out.
-	if err := os.Chmod(outDir, 0o777); err != nil {
-		return nil, err
-	}
+	// MkdirTemp makes it 0700. The container runs as the invoking uid, so
+	// the owner bits are enough for it to write /out; nobody else needs in.
 
 	if t.name == "trivy" {
 		// The container runs as the invoking user, so the cache mount
@@ -191,10 +188,10 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		if err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(db, 0o777); err != nil {
+		if err := os.MkdirAll(db, 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.Chmod(db, 0o777); err != nil {
+		if err := os.Chmod(db, 0o700); err != nil {
 			return nil, err
 		}
 	}
@@ -433,8 +430,10 @@ func gitHead(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// treeState fingerprints the files the scanners can see by path, size and
-// modification time. redgreen's own output is left out.
+// treeState fingerprints the files the scanners can see by path and content.
+// Links are recorded by their target text and never followed, and only
+// regular files are read, so a fifo or a device cannot block the walk.
+// redgreen's own output is left out.
 func treeState(dir string) string {
 	h := sha256.New()
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -448,10 +447,32 @@ func treeState(dir string) string {
 			}
 			return nil
 		}
-		if info, err := d.Info(); err == nil {
-			fmt.Fprintf(h, "%s %d %d\n", path, info.Size(), info.ModTime().UnixNano())
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				target = err.Error()
+			}
+			fmt.Fprintf(h, "%s -> %s\n", path, target)
+		case d.Type().IsRegular():
+			fmt.Fprintf(h, "%s %s\n", path, fileSum(path))
 		}
 		return nil
 	})
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// fileSum returns the SHA-256 of a regular file's content, or the error text
+// when it cannot be read, so an unreadable file still changes the key.
+func fileSum(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return "unreadable:" + err.Error()
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "unreadable:" + err.Error()
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
