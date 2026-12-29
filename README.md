@@ -16,7 +16,7 @@ into a small shell test that fails while the bug exists and passes once you fix 
 arm64, with `checksums.txt`. Replace the version and platform in this example:
 
 ```
-VERSION=0.6.0
+VERSION=0.7.0
 PLATFORM=linux_amd64
 BASE=https://github.com/Munawarhussain729/redgreen/releases/download/v$VERSION
 curl -fsSLO "$BASE/redgreen_${VERSION}_${PLATFORM}.tar.gz"
@@ -26,7 +26,7 @@ tar -xzf "redgreen_${VERSION}_${PLATFORM}.tar.gz" redgreen
 sudo install -m 0755 redgreen /usr/local/bin/redgreen
 ```
 
-The latest release is v0.6.0. Changes merged to `main` after a release are not in its binaries
+The latest release is v0.7.0. Changes merged to `main` after a release are not in its binaries
 until the next release. To get them now, build from source:
 
 ```
