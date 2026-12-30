@@ -13,6 +13,9 @@ cd redgreen
 go test ./...
 ```
 
+See the [architecture guide](docs/architecture.md) for the pipeline and how to add a proof
+oracle or its test generator.
+
 ## Making a change
 
 1. Open an issue first for anything larger than a small fix.
