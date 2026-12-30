@@ -16,7 +16,7 @@ into a small shell test that fails while the bug exists and passes once you fix 
 arm64, with `checksums.txt`. Replace the version and platform in this example:
 
 ```
-VERSION=0.6.0
+VERSION=0.7.0
 PLATFORM=linux_amd64
 BASE=https://github.com/Munawarhussain729/redgreen/releases/download/v$VERSION
 curl -fsSLO "$BASE/redgreen_${VERSION}_${PLATFORM}.tar.gz"
@@ -26,7 +26,7 @@ tar -xzf "redgreen_${VERSION}_${PLATFORM}.tar.gz" redgreen
 sudo install -m 0755 redgreen /usr/local/bin/redgreen
 ```
 
-The latest release is v0.6.0. Changes merged to `main` after a release are not in its binaries
+The latest release is v0.7.0. Changes merged to `main` after a release are not in its binaries
 until the next release. To get them now, build from source:
 
 ```
@@ -56,7 +56,9 @@ Full command reference, the baseline and exit codes: [docs/usage.md](docs/usage.
 
 1. **Find.** gitleaks, trivy, osv-scanner, checkov and opengrep run as containers with the source
    mounted read-only, all capabilities dropped, and no network unless the tool needs it. Results
-   merge into one deduplicated SARIF file.
+   merge into one deduplicated SARIF file. Each scanner has a ten-minute time limit for image
+   lookup/pull, rule setup and scanning; a timeout skips that tool by name without treating or
+   caching partial reports as completed scans.
 2. **Prove.** Oracles re-read the code and lockfiles. Secrets are checked by rule shape and entropy,
    dependencies by installed version against the affected range, and patterns by re-checking the
    flagged construct. A finding that no oracle can judge stays `inconclusive`. Nothing is confirmed

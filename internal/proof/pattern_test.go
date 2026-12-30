@@ -84,12 +84,18 @@ func TestPatternProve(t *testing.T) {
 			name: "file gone",
 			path: "other/file.go", line: 1,
 			msg:     `Detected "fmt.Sprintf" usage`,
-			verdict: VerdictRefuted,
+			verdict: VerdictInconclusive, // the construct is still in internal/db/q.go, so the file may have moved
 		},
 		{
-			name: "line past end",
+			name: "line past end, construct still earlier",
 			path: "internal/db/q.go", line: 40,
 			msg:     `Detected "fmt.Sprintf" usage`,
+			verdict: VerdictInconclusive,
+		},
+		{
+			name: "line past end, construct gone",
+			path: "internal/db/q.go", line: 40,
+			msg:     `Detected "os.Exec" usage`,
 			verdict: VerdictRefuted,
 		},
 		{
@@ -155,6 +161,11 @@ func TestPatternProveSnippet(t *testing.T) {
 		{
 			name: "snippet moved",
 			line: 1, snippet: snippet,
+			verdict: VerdictInconclusive,
+		},
+		{
+			name: "snippet past end, still earlier",
+			line: 40, snippet: snippet,
 			verdict: VerdictInconclusive,
 		},
 	}

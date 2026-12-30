@@ -195,6 +195,22 @@ func lastInstruction(ins []dockerInstruction, keyword string) *dockerInstruction
 	return nil
 }
 
+func isRootUser(name string) bool {
+	if name == "root" {
+		return true
+	}
+	s := strings.TrimPrefix(name, "+")
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c != '0' {
+			return false
+		}
+	}
+	return true
+}
+
 func (o configOracle) proveDockerfileUser(res Result, path, content string) Result {
 	last := lastInstruction(finalStageInstructions(parseDockerfile(content)), "USER")
 	if last == nil {
@@ -218,7 +234,7 @@ func (o configOracle) proveDockerfileUser(res Result, path, content string) Resu
 		res.Evidence = fmt.Sprintf("%s has USER instruction but user name is empty/unparseable", path)
 		return res
 	}
-	if name == "root" || name == "0" {
+	if isRootUser(name) {
 		res.Verdict = VerdictConfirmed
 		res.Evidence = fmt.Sprintf("%s final stage runs as %s", path, name)
 		res.Reproducer = configReproducer("dockerfile-user-root", path)

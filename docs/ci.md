@@ -12,6 +12,7 @@ complete.
 |---------------|---------|------------------------------------------------------------------------------------------|
 | `path`        | `.`     | Directory to check, relative to the workspace                                            |
 | `verify`      | `true`  | `true` runs the saved lock tests too; `false` passes `--no-verify`. On pull requests the saved tests come from the base branch |
+| `category`    | `redgreen` | SARIF category. Set a different value for each scan (e.g. `api` and `web`) so uploads do not replace one another. |
 | `upload-sarif`| `true`  | Upload the SARIF report to code scanning (needs `security-events: write`)                |
 
 The output `exit-code` holds check's exit code.
@@ -35,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: Munawarhussain729/redgreen@708df707ff6afb407867e76c2361b7388e48e9b7 # main, after v0.6.0
+      - uses: Munawarhussain729/redgreen@v0.7.0
         with:
           path: .
 ```
@@ -43,8 +44,8 @@ jobs:
 Pin the action to a release tag or to a full commit SHA.
 
 **Do not use `v0.6.0` with `verify: true` on pull requests.** That version runs the pull request's
-own `.redgreen/tests/` scripts on the runner. The protection described below is on `main` and will
-be in the next release. Until then, pin a commit from `main` as above, or set `verify: "false"`.
+own `.redgreen/tests/` scripts on the runner. Use v0.7.0 or later, which has the protection
+described below.
 
 Permissions: `contents: read` is enough to check. `security-events: write` is needed only for the
 SARIF upload. On pull requests from forks the token cannot write code scanning results, so the
@@ -70,8 +71,8 @@ What changes for pull requests:
   checkout, as before.
 - If the base branch has no saved tests, no saved test runs on the pull request. The log says so.
 - The redgreen process gets only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, the Docker settings
-  (`DOCKER_HOST`, `DOCKER_CONFIG`, `DOCKER_CONTEXT`), proxy variables and `XDG_RUNTIME_DIR`.
-  Runner tokens are not passed on.
+  (`DOCKER_HOST`, `DOCKER_CONFIG`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`,
+  `DOCKER_CERT_PATH`), proxy variables and `XDG_RUNTIME_DIR`. Runner tokens are not passed on.
 - Symbolic links under the base branch's `.redgreen/tests/` are dropped.
 
 What still runs: a base-branch script can read any file in the pull request's checkout, and a

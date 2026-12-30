@@ -7,14 +7,14 @@ lo='0.3.0'
 hi='0.3.5'
 fixed=''
 ver_file="$file"
-if [ "$(basename -- "$file")" = "go.sum" ] && [ -f "$(dirname -- "$file")/go.mod" ]; then
-  ver_file="$(dirname -- "$file")/go.mod"
+if [ "$(basename "$file")" = "go.sum" ] && [ -f "$(dirname "$file")/go.mod" ]; then
+  ver_file="$(dirname "$file")/go.mod"
 fi
 if [ ! -f "$ver_file" ]; then
   echo "$ver_file not found; the pin cannot be checked" >&2
   exit 1
 fi
-ver=$(awk -v pkg="$pkg" -v file="$ver_file" '
+ver=$(awk -v pkg="$pkg" -v file="$ver_file" -v lo="$lo" '
 function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 function lower(s) { return tolower(s) }
 function normpkg(s, t) { t = lower(trim(s)); gsub(/[\._-]+/, "-", t); return t }
@@ -135,37 +135,78 @@ base == "package.json" {
   # a manifest may hold many pairs on one line, so look at each of them
   rest = $0
   while (match(rest, /"[^"]+"[ \t]*:[ \t]*(\{|"[^"]*")/)) {
+    pre = substr(rest, 1, RSTART - 1)
     pair = substr(rest, RSTART, RLENGTH)
     rest = substr(rest, RSTART + RLENGTH)
+    # skipped text may open or close a section: drop strings, count braces
+    gsub(/"([^"\\]|\\.)*"/, "", pre)
+    depth += gsub(/[{]/, "{", pre) - gsub(/[}]/, "}", pre)
+    if (inoverrides && depth < overdepth) inoverrides = 0
+    if (indeps && depth < depdepth) indeps = 0
     name = pair
     sub(/^"/, "", name)
     sub(/".*$/, "", name)
-    if (pair ~ /\{$/) { indeps = (name == "dependencies" || name == "devDependencies"); continue }
-    if (!indeps || name != pkg) continue
+    if (pair ~ /\{$/) {
+      depth++
+      if (name == "overrides") { inoverrides = 1; overdepth = depth; indeps = 0 }
+      else {
+        indeps = (name == "dependencies" || name == "devDependencies" || name == "optionalDependencies" || name == "peerDependencies")
+        if (indeps) { depdepth = depth; inoverrides = 0 }
+      }
+      continue
+    }
+    if (!(indeps || inoverrides) || name != pkg) continue
     val = pair
     sub(/^"[^"]+"[ \t]*:[ \t]*"/, "", val)
     sub(/"$/, "", val)
-    # only an exact version pins the package; a range such as "^4.17.0" does not
-    if (val ~ /^[ \t]*=?v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]*)?[ \t]*$/) {
-      v = ver(val)
-      if (v != "") { print v; exit }
+    # a flat overrides entry replaces the declared spec; a selector entry
+    # only pins the package in its subtree, so it keeps company with the
+    # declared pins
+    if (inoverrides && depth == overdepth) flat = 1
+    # only an exact version pins the package; a range such as "^4.17.0"
+    # leaves the resolved version unproven
+    if (val !~ /^[ \t]*=?v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]*)?[ \t]*$/) {
+      if (inoverrides) nrange = 1; else drange = 1
+      continue
     }
+    v = ver(val)
+    if (v == "") continue
+    # the lowest pin wins: a vulnerable copy anywhere keeps it vulnerable
+    if (inoverrides && depth == overdepth) over = v
+    else if (inoverrides) { if (nested == "" || cmp(v, nested) < 0) nested = v }
+    else if (depver == "" || cmp(v, depver) < 0) depver = v
   }
+  # braces after the last pair still move the section depth
+  gsub(/"([^"\\]|\\.)*"/, "", rest)
+  depth += gsub(/[{]/, "{", rest) - gsub(/[}]/, "}", rest)
+  if (inoverrides && depth < overdepth) inoverrides = 0
+  if (indeps && depth < depdepth) indeps = 0
   next
 }
 END {
   if (base == "go.mod") {
     for (r = 1; r <= nrep; r++) {
       if (rl[r] != "" && rl[r] != req) continue
-      if (rr[r] != "") print ver(rr[r])
+      # a local-path replacement has no version: say so, never "no pin"
+      if (rr[r] == "") { print "local"; exit }
+      print ver(rr[r])
       exit
     }
     if (req != "") print ver(req)
     exit
   }
+  if (flat) depver = over
+  if (nested != "" && (depver == "" || cmp(nested, depver) < 0)) depver = nested
+  # a range spec leaves the resolved version unproven; stay red
+  if (nrange || (!flat && drange)) { print (lo == "" ? "0" : lo); exit }
+  if (depver != "") { print depver; exit }
   if (best != "") print best
 }
 ' "$ver_file" || true)
+if [ "$ver" = "local" ]; then
+  echo "$pkg is replaced by a local path; its version cannot be checked" >&2
+  exit 1
+fi
 if [ -z "$ver" ]; then
   echo fixed
   exit 0
@@ -212,10 +253,11 @@ function cmp(a, b,   ai, bi, n, i, r) {
 BEGIN {
   bad = 0
   if (fixed != "") bad = (cmp(v, lo) >= 0 && cmp(v, fixed) < 0)
-  else bad = (cmp(v, lo) >= 0 && cmp(v, hi) <= 0)
+  else bad = (cmp(v, lo) >= 0)
   if (bad) {
     if (fixed != "") printf "version %s still below fixed %s\n", v, fixed > "/dev/stderr";
-    else printf "version %s still in affected range %s..%s\n", v, lo, hi > "/dev/stderr";
+    else if (cmp(v, hi) <= 0) printf "version %s still in affected range %s..%s\n", v, lo, hi > "/dev/stderr";
+    else printf "version %s above the affected range; rescan to check it\n", v > "/dev/stderr";
     exit 1;
   }
 }

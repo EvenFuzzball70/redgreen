@@ -48,7 +48,7 @@ func runReport(_ context.Context, args []string) int {
 	}
 	s, err := reportDir(args[0])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "report:", err)
+		fmt.Fprintln(os.Stderr, "report:", scrub.Line(err.Error()))
 		return 1
 	}
 	fmt.Println(s.text())
@@ -58,17 +58,27 @@ func runReport(_ context.Context, args []string) int {
 // reportDir merges triage and proof state into
 // dir/.redgreen/report.md and dir/.redgreen/report.sarif.
 func reportDir(dir string) (*reportSummary, error) {
-	_, s, err := writeReport(dir)
+	_, s, err := writeReport(dir, true)
 	return s, err
 }
 
 // writeReport is reportDir that also returns the merged findings, so the
-// check can judge them without reading the report back.
-func writeReport(dir string) ([]finding.Finding, *reportSummary, error) {
+// check can judge them without reading the report back. withTriage adds the
+// verdicts in triaged.json, a file the scanned project can write, so check
+// leaves it out.
+func writeReport(dir string, withTriage bool) ([]finding.Finding, *reportSummary, error) {
 	if err := statedir.Check(dir); err != nil {
 		return nil, nil, err
 	}
-	findings, scanned, err := loadReportFindings(dir)
+	var findings []finding.Finding
+	var scanned bool
+	var err error
+	if withTriage {
+		findings, scanned, err = loadReportFindings(dir)
+	} else {
+		findings, err = loadFindings(dir)
+		scanned = true
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,10 +130,13 @@ func loadReportFindings(dir string) (findings []finding.Finding, scanned bool, e
 	var doc triagedDoc
 	data, err := os.ReadFile(filepath.Join(dir, triagedFile))
 	switch {
-	case err == nil:
+	case err == nil && triageTrusted(dir, data):
 		if err := json.Unmarshal(data, &doc); err != nil {
 			return nil, false, err
 		}
+	case err == nil:
+		// not written by this machine's triage: a project may have committed it
+		data = nil
 	case !os.IsNotExist(err):
 		return nil, false, err
 	}

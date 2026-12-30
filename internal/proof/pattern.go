@@ -98,9 +98,7 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 	lines, err := readLines(dir, path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		res.Verdict = VerdictRefuted
-		res.Evidence = fmt.Sprintf("%s no longer exists", path)
-		return res, nil
+		return missingPattern(res, dir, path, f), nil
 	case err != nil:
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("cannot read %s: %v", path, err)
@@ -112,11 +110,6 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 		return res, nil
 	}
 	region := regionSlice(lines, f.Location.StartLine, f.Location.EndLine)
-	if region == nil {
-		res.Verdict = VerdictRefuted
-		res.Evidence = fmt.Sprintf("%s:%d is past the end of the file", path, f.Location.StartLine)
-		return res, nil
-	}
 
 	end := f.Location.EndLine
 	if end < f.Location.StartLine {
@@ -131,12 +124,7 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 	// message quotes. Only snippet anchors may refute — message prose
 	// matching nothing proves the anchors were wrong, not that the
 	// construct is gone.
-	anchors := patternAnchors(f.Message)
-	fromSnippet := false
-	if snippet := strings.TrimSpace(f.Properties["snippet"]); snippet != "" {
-		anchors = snippetLines(snippet)
-		fromSnippet = true
-	}
+	anchors, fromSnippet := findingAnchors(f)
 	if len(anchors) == 0 {
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("the %s report carries no construct to re-check", f.RuleID)
@@ -199,6 +187,9 @@ func (o patternOracle) Prove(ctx context.Context, dir string, f finding.Finding)
 	case inFile == 0 && fromSnippet:
 		res.Verdict = VerdictRefuted
 		res.Evidence = fmt.Sprintf("the flagged code no longer appears in %s", path)
+	case inFile == 0 && region == nil:
+		res.Verdict = VerdictRefuted
+		res.Evidence = fmt.Sprintf("%s:%d is past the end of the file", path, f.Location.StartLine)
 	case inFile == 0:
 		res.Verdict = VerdictInconclusive
 		res.Evidence = fmt.Sprintf("the anchors come from the rule's message, not the flagged code, and none appear in %s", path)

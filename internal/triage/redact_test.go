@@ -167,3 +167,33 @@ func TestRedactKeepsComparisons(t *testing.T) {
 		t.Fatalf("comparison mangled: got %q want %q", got, in)
 	}
 }
+
+func TestRedactURLPasswordWithAt(t *testing.T) {
+	pw := "hunter" + "2@" + "Swordfish9"
+	got := Redact("postgres://app:" + pw + "@db.internal/app")
+	if strings.Contains(got, "Swordfish9") || strings.Contains(got, "hunter") {
+		t.Fatalf("URL password tail leaked: %q", got)
+	}
+	if want := "postgres://app:[REDACTED]@db.internal/app"; got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestRedactUnlabelledBase64(t *testing.T) {
+	secret := "Qz8kP2mLx9Vb" + "+Rt7wNc4/Hj0" + "Yd6Kq1Sa5Fe3" + "Gu8Io="
+	got := Redact("blob " + secret)
+	if strings.Contains(got, "Qz8kP2mLx9Vb") || strings.Contains(got, "Gu8Io") {
+		t.Fatalf("base64 secret leaked: %q", got)
+	}
+}
+
+func TestRedactKeepsPathsAndVersions(t *testing.T) {
+	for _, in := range []string{
+		"see github.com/Munawarhussain729/redgreen/internal/scrub/scrub_test.go",
+		"version 1.0.0+20130313144700 released",
+	} {
+		if got := Redact(in); got != in {
+			t.Errorf("Redact(%q) = %q, want unchanged", in, got)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
 )
@@ -37,7 +38,9 @@ var (
 	}, "|") + `)\b`)
 	webhook    = regexp.MustCompile(`((?:^|[^A-Za-z0-9.-])hooks\.slack\.com/services/)[0-9A-Za-z/]{20,}`)
 	privateKey = regexp.MustCompile(`-----BEGIN [0-9A-Z ]*PRIVATE KEY-----`)
-	urlCred    = regexp.MustCompile(`(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s@]+:)([^@\s/]+)(@)`)
+	urlCred    = regexp.MustCompile(`(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s@]+:)([^\s/]+)(@)`)
+	// base64 is a run of standard base64 characters with optional padding.
+	base64Run = regexp.MustCompile(`[A-Za-z0-9+/]{24,}={0,2}`)
 	// assigned matches a value given to a secret-sounding name, quoted or
 	// bare: password = "x", api_key: x, "token": 'x', --secret=x.
 	assigned = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|credential)[A-Za-z0-9_.-]*["']?\s*[:=]+\s*)("[^"\n]*"|'[^'\n]*'|[^\s"'` + "`" + `;,)}\]]+)`)
@@ -57,7 +60,17 @@ func Text(s string) string {
 	s = vendor.ReplaceAllString(s, Placeholder)
 	s = webhook.ReplaceAllString(s, "${1}"+Placeholder)
 	s = privateKey.ReplaceAllString(s, Placeholder)
-	return assigned.ReplaceAllStringFunc(s, keepQuotes)
+	s = assigned.ReplaceAllStringFunc(s, keepQuotes)
+	return base64Run.ReplaceAllStringFunc(s, redactBase64)
+}
+
+// redactBase64 removes a base64-looking run. Only runs with '+' or '=' padding
+// count: paths, versions, URLs and hex hashes use neither, so they stay.
+func redactBase64(tok string) string {
+	if strings.ContainsAny(tok, "+=") && isCredentialLike(tok) {
+		return Placeholder
+	}
+	return tok
 }
 
 // Snippet is Text plus the unlabelled tokens. Scanners quote the flagged
@@ -174,4 +187,17 @@ func Finding(f *finding.Finding) {
 // Contains reports whether s holds a value that Snippet would remove.
 func Contains(s string) bool {
 	return Snippet(s) != s
+}
+
+// Line keeps project text on one output line. A file name can hold line breaks,
+// and a CI runner reads "::" at the start of a line, or "##[" anywhere, as a
+// command. Other control characters can rewrite a terminal.
+func Line(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	return strings.ReplaceAll(s, "##[", "## [")
 }

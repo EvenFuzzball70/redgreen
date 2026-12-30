@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"time"
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
 	"github.com/Munawarhussain729/redgreen/internal/sarif"
@@ -16,7 +18,8 @@ import (
 // Cache stores each scanner's normalized findings under
 // <project>/.redgreen/cache, keyed by commit and file state + tool name/version +
 // image digest. Any change to the code under scan or to the scanner
-// itself produces a different key, so entries never go stale.
+// itself produces a different key; advisory tools additionally expire
+// after a maximum age.
 type Cache struct {
 	dir string
 }
@@ -39,7 +42,20 @@ func Key(commit, tool, version, digest string) string {
 
 // Load returns cached findings for one tool, or nil,false on a miss.
 func (c *Cache) Load(commit, tool, version, digest string) ([]finding.Finding, bool) {
-	data, err := os.ReadFile(c.path(commit, tool, version, digest))
+	return c.LoadFresh(commit, tool, version, digest, time.Time{}, 0)
+}
+
+// LoadFresh returns cached findings for one tool, or nil,false on a miss or
+// when maxAge > 0 and the entry is at least that old relative to now.
+func (c *Cache) LoadFresh(commit, tool, version, digest string, now time.Time, maxAge time.Duration) ([]finding.Finding, bool) {
+	p := c.path(commit, tool, version, digest)
+	if maxAge > 0 {
+		info, err := os.Stat(p)
+		if err != nil || now.Sub(info.ModTime()) >= maxAge {
+			return nil, false
+		}
+	}
+	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false
 	}
@@ -56,6 +72,9 @@ func (c *Cache) Load(commit, tool, version, digest string) ([]finding.Finding, b
 	return found, true
 }
 
+// Match only names produced by path, including tools with hyphens in their names.
+var cacheEntryName = regexp.MustCompile(`^(.+)-[0-9a-f]{32}\.sarif$`)
+
 // Store writes findings as SARIF so the cache round-trips through the
 // same parser as live output.
 func (c *Cache) Store(commit, tool, version, digest string, found []finding.Finding) error {
@@ -66,7 +85,22 @@ func (c *Cache) Store(commit, tool, version, digest string, found []finding.Find
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.path(commit, tool, version, digest), data, 0o644)
+	// Snapshot first so concurrent stores of new keys cannot prune each other.
+	// Cleanup is best-effort and only follows a successful write.
+	entries, _ := os.ReadDir(c.dir)
+	path := c.path(commit, tool, version, digest)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || entry.Name() == filepath.Base(path) {
+			continue
+		}
+		if match := cacheEntryName.FindStringSubmatch(entry.Name()); match != nil && match[1] == tool {
+			_ = os.Remove(filepath.Join(c.dir, entry.Name()))
+		}
+	}
+	return nil
 }
 
 func (c *Cache) path(commit, tool, version, digest string) string {

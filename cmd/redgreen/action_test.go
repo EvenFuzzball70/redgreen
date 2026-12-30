@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Munawarhussain729/redgreen/internal/finding"
+	"github.com/Munawarhussain729/redgreen/internal/report"
+	"github.com/Munawarhussain729/redgreen/internal/sarif"
 )
 
 // actionStep returns the run script of a step in action.yml, so the tests run
@@ -188,8 +192,29 @@ func baseStepEnv(path, sha string) []string {
 	)
 }
 
+func TestActionSarifCategory(t *testing.T) {
+	data, err := os.ReadFile("../../action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, steps, ok := strings.Cut(string(data), "\noutputs:")
+	if !ok {
+		t.Fatal("missing action outputs")
+	}
+	_, category, ok := strings.Cut(inputs, "\n  category:\n")
+	category, _, _ = strings.Cut(category, "\n\n")
+	if !ok || !strings.Contains(category, "default: redgreen") {
+		t.Error("category should default to redgreen")
+	}
+	if !strings.Contains(steps, "category: ${{ inputs.category }}") {
+		t.Error("the upload must use the configured category")
+	}
+}
+
 func TestActionPullRequestUsesBaseSavedTests(t *testing.T) {
 	const sub = "sub/app"
+	withoutBaseline := baseProject(nil)
+	delete(withoutBaseline, sub+"/.redgreen-baseline.json")
 	cases := map[string]struct {
 		head map[string]string
 		want map[string]string // expected .redgreen and baseline under sub/app
@@ -209,6 +234,7 @@ func TestActionPullRequestUsesBaseSavedTests(t *testing.T) {
 				sub + "/.redgreen/tests/b.sh": "touch marker\n",
 			}),
 		},
+		"deleted baseline": {head: withoutBaseline},
 		"edited baseline": {
 			head: baseProject(map[string]string{
 				sub + "/.redgreen-baseline.json": `{"accepted":[{"id":"f1"}]}` + "\n",
@@ -350,6 +376,9 @@ func TestActionRunStepScrubsEnvironment(t *testing.T) {
 			env := []string{
 				"PATH=" + os.Getenv("PATH"),
 				"HOME=/home/runner",
+				"DOCKER_HOST=tcp://docker:2376",
+				"DOCKER_TLS_VERIFY=1",
+				"DOCKER_CERT_PATH=/certs/client",
 				"ACTIONS_RUNTIME_TOKEN=runtime-secret",
 				"GITHUB_TOKEN=token-secret",
 				"INPUT_PATH=.",
@@ -373,6 +402,11 @@ func TestActionRunStepScrubsEnvironment(t *testing.T) {
 			if !strings.Contains(string(envData), "HOME=/home/runner") || !strings.Contains(string(envData), "PATH=") {
 				t.Fatalf("PATH or HOME missing:\n%s", envData)
 			}
+			for _, docker := range []string{"DOCKER_HOST=tcp://docker:2376", "DOCKER_TLS_VERIFY=1", "DOCKER_CERT_PATH=/certs/client"} {
+				if !strings.Contains(string(envData), docker) {
+					t.Fatalf("%s missing:\n%s", docker, envData)
+				}
+			}
 			if args, _ := os.ReadFile(argsFile); string(args) != tc.wantArgs {
 				t.Fatalf("args = %q, want %q", args, tc.wantArgs)
 			}
@@ -380,5 +414,134 @@ func TestActionRunStepScrubsEnvironment(t *testing.T) {
 				t.Fatalf("step outputs = %q", o)
 			}
 		})
+	}
+}
+
+// pathWithout returns a PATH with links to every command on the current one
+// except the named one, as on a runner that does not have it.
+func pathWithout(t *testing.T, name string) string {
+	t.Helper()
+	bin := t.TempDir()
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.Name() == name {
+				continue
+			}
+			// The first command of a name wins, as in a lookup on PATH.
+			if err := os.Symlink(filepath.Join(dir, entry.Name()), filepath.Join(bin, entry.Name())); err != nil && !os.IsExist(err) {
+				t.Fatal(err)
+			}
+		}
+	}
+	return bin
+}
+
+// Code scanning reads the uploaded paths from the repository root, so a scan of
+// a subfolder needs the folder in front of them.
+func TestActionRunStepSARIFPathsStartAtRepositoryRoot(t *testing.T) {
+	report, err := report.SARIF([]finding.Finding{
+		{ID: "f1", RuleID: "r1", Location: finding.Location{Path: "cmd/main.go", StartLine: 3}},
+		{ID: "f2", RuleID: "r2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, path string
+		git, jq    bool
+		want       string
+	}{
+		{"root", ".", true, true, "cmd/main.go"},
+		{"subfolder", "services/api", true, true, "services/api/cmd/main.go"},
+		{"subfolder-dot-slash", "./services/api/", true, true, "services/api/cmd/main.go"},
+		{"no-git", "services/api", false, true, "cmd/main.go"},
+		{"no-jq", "services/api", true, false, "cmd/main.go"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := exec.LookPath("jq"); tc.jq && err != nil {
+				t.Skip("jq is not installed")
+			}
+			dir, runnerTemp := t.TempDir(), t.TempDir()
+			if tc.git {
+				if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+					t.Fatalf("git init: %v\n%s", err, out)
+				}
+			}
+			state := filepath.Join(dir, tc.path, ".redgreen")
+			if err := os.MkdirAll(state, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(state, "report.sarif"), report, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(runnerTemp, "redgreen"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := os.Getenv("PATH")
+			if !tc.jq {
+				path = pathWithout(t, "jq")
+			}
+			output := filepath.Join(runnerTemp, "output.txt")
+			out, err := runStep(t, actionStep(t, "Run redgreen check"), dir, []string{
+				"PATH=" + path,
+				"INPUT_PATH=" + tc.path,
+				"INPUT_VERIFY=true",
+				"RUNNER_TEMP=" + runnerTemp,
+				"GITHUB_OUTPUT=" + output,
+			})
+			if err != nil {
+				t.Fatalf("step failed: %v\n%s", err, out)
+			}
+			if warned := bytes.Contains(out, []byte("::warning::")); warned == tc.jq {
+				t.Fatalf("warned = %v, want %v\n%s", warned, !tc.jq, out)
+			}
+
+			outputs, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, file, ok := strings.Cut(strings.TrimSpace(string(outputs)), "sarif-file=")
+			if !ok {
+				t.Fatalf("no sarif-file in step outputs %q", outputs)
+			}
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(dir, file)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			uploaded, err := sarif.Parse(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(uploaded) != 2 || uploaded[0].Location.Path != tc.want || uploaded[1].Location.Path != "" {
+				t.Fatalf("uploaded findings = %+v, want path %q and an empty path", uploaded, tc.want)
+			}
+			if kept, _ := os.ReadFile(filepath.Join(state, "report.sarif")); !bytes.Equal(kept, report) {
+				t.Fatal("the report in the checked directory changed")
+			}
+		})
+	}
+}
+
+func TestActionOnlyReportsAnExitCodeWhenCheckRan(t *testing.T) {
+	step := actionStep(t, "Fail with redgreen's exit code")
+	for code, want := range map[string]int{"": 0, "0": 0, "1": 1, "2": 2} {
+		out, err := runStep(t, step, t.TempDir(), []string{"CHECK_EXIT=" + code})
+		if want == 0 {
+			if err != nil || len(out) != 0 {
+				t.Errorf("CHECK_EXIT=%q: expected silent success, got %v, %s", code, err, out)
+			}
+			continue
+		}
+		exit, ok := err.(*exec.ExitError)
+		if !ok || exit.ExitCode() != want || !strings.Contains(string(out), "redgreen check exited with "+code) {
+			t.Errorf("CHECK_EXIT=%q: got %v, %s", code, err, out)
+		}
 	}
 }

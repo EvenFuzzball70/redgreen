@@ -278,13 +278,7 @@ func judgePackageLockCopies(versions []string, meta depMessage, fixedVersions []
 		fixed := fixedForVersion(v, meta.fixed, fixedVersions)
 		if fixed == "" {
 			if meta.installed != "" && sameVersion(v, meta.installed) {
-				c := lockCopyVerdict{version: v, vulnerable: true}
-				if firstVuln == nil {
-					firstVuln = &c
-				}
-				if meta.installed != "" && sameVersion(v, meta.installed) {
-					return c, true
-				}
+				return lockCopyVerdict{version: v, vulnerable: true}, true
 			}
 			continue
 		}
@@ -466,14 +460,6 @@ func depReproducer(path, pkg, pinned, fixed string, fixedVersions []string) *Rep
 	}
 }
 
-// pinnedVersion reads the package's pinned version out of a manifest or
-// lockfile. The parser is chosen by filename because each ecosystem's
-// format differs.
-func pinnedVersion(data []byte, base, pkg string) (string, bool) {
-	v, found, _ := manifestVersion(data, base, pkg)
-	return v, found
-}
-
 func manifestVersion(data []byte, base, pkg string) (string, bool, bool) {
 	switch base {
 	case "go.mod":
@@ -502,27 +488,6 @@ func manifestVersion(data []byte, base, pkg string) (string, bool, bool) {
 		return v, ok, ok
 	}
 	return "", false, false
-}
-
-// linePinnedVersion scans field-separated manifest lines (go.sum and
-// go.mod share the "module version" token order) for the package, then
-// returns the first version-shaped field after it.
-func linePinnedVersion(lines []string, pkg string) (string, bool) {
-	for _, ln := range lines {
-		fields := strings.Fields(ln)
-		for i, field := range fields {
-			if field != pkg && !strings.HasSuffix(field, "/"+pkg) {
-				continue
-			}
-			for _, rest := range fields[i+1:] {
-				v := strings.TrimSuffix(rest, "/go.mod")
-				if depVersionish.MatchString(v) {
-					return v, true
-				}
-			}
-		}
-	}
-	return "", false
 }
 
 // goModVersion returns the version go.mod actually builds pkg at. A replace
@@ -721,21 +686,70 @@ func normalizePkgName(s string) string {
 var exactSpec = regexp.MustCompile(`^=?v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]*)?$`)
 
 // packageJSONVersion returns the raw version spec the manifest gives pkg.
+// optionalDependencies and peerDependencies install the package too. A flat
+// overrides entry forces the resolved version and replaces the declared
+// spec; a selector entry ("pkg": {"dep": "v"}) does not pin it. When several
+// places pin the package the lowest wins, so a vulnerable copy anywhere
+// keeps it vulnerable.
 func packageJSONVersion(data []byte, pkg string) (string, bool) {
 	var doc struct {
-		Dependencies    map[string]string `json:"dependencies"`
-		DevDependencies map[string]string `json:"devDependencies"`
+		Dependencies         map[string]string `json:"dependencies"`
+		DevDependencies      map[string]string `json:"devDependencies"`
+		OptionalDependencies map[string]string `json:"optionalDependencies"`
+		PeerDependencies     map[string]string `json:"peerDependencies"`
+		Overrides            json.RawMessage   `json:"overrides"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return "", false
 	}
-	if v, ok := doc.Dependencies[pkg]; ok {
-		return v, true
+	var overrides map[string]json.RawMessage
+	_ = json.Unmarshal(doc.Overrides, &overrides)
+
+	pins := []string{}
+	flat := false
+	if raw, ok := overrides[pkg]; ok {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			pins = append(pins, s)
+			flat = true
+		}
 	}
-	if v, ok := doc.DevDependencies[pkg]; ok {
-		return v, true
+	if !flat {
+		for _, m := range []map[string]string{doc.Dependencies, doc.DevDependencies, doc.OptionalDependencies, doc.PeerDependencies} {
+			if v, ok := m[pkg]; ok {
+				pins = append(pins, v)
+			}
+		}
 	}
-	return "", false
+	for _, raw := range overrides {
+		var nested map[string]string
+		if json.Unmarshal(raw, &nested) != nil {
+			continue
+		}
+		if v, ok := nested[pkg]; ok {
+			pins = append(pins, v)
+		}
+	}
+	if len(pins) == 0 {
+		if _, ok := overrides[pkg]; ok {
+			// a selector object means the package is present but holds no spec
+			return "", true
+		}
+		return "", false
+	}
+	for _, v := range pins {
+		if !exactSpec.MatchString(strings.TrimSpace(v)) {
+			// a range alongside a pin names no version: resolution is unprovable
+			return "", true
+		}
+	}
+	best := pins[0]
+	for _, v := range pins[1:] {
+		if cmpVersionStrings(v, best) < 0 {
+			best = v
+		}
+	}
+	return best, true
 }
 
 func packageLockVersion(data []byte, pkg string) (string, bool) {

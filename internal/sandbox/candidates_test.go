@@ -45,3 +45,35 @@ func TestStartCommandFallsBackToCommonEntryFiles(t *testing.T) {
 		t.Fatalf("start = %v, want node server.js", got)
 	}
 }
+
+func TestCandidatesReadsEveryProofsShape(t *testing.T) {
+	suspect := `{"finding":{"id":"a","ruleId":"r1","location":{"path":"x.js","startLine":3}},"result":{"oracle":"suspect"}}`
+	want := Target{FindingID: "a", Path: "x.js", Line: 3, RuleID: "r1"}
+	cases := []struct {
+		name string
+		body string
+		want Target
+	}{
+		{"envelope", `{"results":[` + suspect + `]}`, want},
+		{"findingId", `{"results":[{"finding":{"ruleId":"r","location":{"path":"server.js","startLine":7}},"result":{"findingId":"a","oracle":"suspect","verdict":"inconclusive"}}]}`, Target{FindingID: "a", Path: "server.js", Line: 7, RuleID: "r"}},
+		{"bare array", `[{"findingId":"a","oracle":"suspect","verdict":"inconclusive"}]`, Target{FindingID: "a"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, ".redgreen"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".redgreen", "proofs.json"), []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Candidates(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("got %+v, want [%+v]", got, tc.want)
+			}
+		})
+	}
+}

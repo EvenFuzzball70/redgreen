@@ -10,11 +10,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +47,8 @@ type Runner struct {
 	docker DockerClient
 	cache  *Cache
 	tools  []toolSpec
+	// toolTimeout bounds image lookup/pull, rule preparation and each scan.
+	toolTimeout time.Duration
 	// commitHash resolves the scan target's HEAD; overridable in tests.
 	commitHash func(dir string) string
 	// fetchRegistry and now let tests stand in for the network and the clock
@@ -58,6 +62,7 @@ func NewRunner(d DockerClient, c *Cache) *Runner {
 		docker:        d,
 		cache:         c,
 		tools:         tools,
+		toolTimeout:   defaultToolTimeout,
 		commitHash:    gitHead,
 		fetchRegistry: fetchRegistryRules,
 		now:           time.Now,
@@ -130,7 +135,7 @@ func (r *Runner) Run(ctx context.Context, dir string) (*Result, error) {
 	for i := range res.Findings {
 		res.Findings[i].Location.Path = normalizePath(res.Findings[i].Location.Path)
 	}
-	res.Findings = dropStateFindings(res.Findings)
+	res.Findings = dropStateFindings(src, res.Findings)
 	res.Findings = dropExampleKeyFindings(src, res.Findings)
 	res.Findings = Dedup(res.Findings)
 	return res, nil
@@ -140,6 +145,10 @@ func (r *Runner) Run(ctx context.Context, dir string) (*Result, error) {
 // may take 2 GB, so the cap keeps the whole run inside a laptop's memory.
 const maxParallelTools = 3
 
+// Allow cold image and vulnerability database downloads as well as a scan.
+// Each scanner gets the full budget after acquiring its parallelism slot.
+const defaultToolTimeout = 10 * time.Minute
+
 type toolOutcome struct {
 	findings []finding.Finding
 	err      error
@@ -147,6 +156,23 @@ type toolOutcome struct {
 
 // runTool returns the tool's findings; the error is the skip reason.
 func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([]finding.Finding, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.toolTimeout)
+	defer cancel()
+
+	fs, err := r.runToolWithContext(ctx, t, src, commit)
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
+		return nil, fmt.Errorf("%s timed out: %w", t.name, ctx.Err())
+	case context.Canceled:
+		return nil, fmt.Errorf("%s canceled: %w", t.name, ctx.Err())
+	}
+	return fs, err
+}
+
+func (r *Runner) runToolWithContext(ctx context.Context, t toolSpec, src, commit string) ([]finding.Finding, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	digest, err := r.docker.ImageDigest(ctx, t.image)
 	if err != nil {
 		return nil, fmt.Errorf("image unavailable: %w", err)
@@ -166,7 +192,10 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		registryPath = path
 		version += "+registry." + digest
 	}
-	if fs, ok := r.cache.Load(commit, t.name, version, digest); ok {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if fs, ok := r.cache.LoadFresh(commit, t.name, version, digest, time.Now(), t.cacheMaxAge); ok {
 		return fs, nil
 	}
 
@@ -175,11 +204,8 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		return nil, err
 	}
 	defer os.RemoveAll(outDir)
-	// The container runs as the invoking uid, so this is enough for it
-	// to write /out.
-	if err := os.Chmod(outDir, 0o777); err != nil {
-		return nil, err
-	}
+	// MkdirTemp makes it 0700. The container runs as the invoking uid, so
+	// the owner bits are enough for it to write /out; nobody else needs in.
 
 	if t.name == "trivy" {
 		// The container runs as the invoking user, so the cache mount
@@ -189,10 +215,10 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		if err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(db, 0o777); err != nil {
+		if err := os.MkdirAll(db, 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.Chmod(db, 0o777); err != nil {
+		if err := os.Chmod(db, 0o700); err != nil {
 			return nil, err
 		}
 	}
@@ -205,23 +231,26 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 	if err := writeRules(rulesDir); err != nil {
 		return nil, err
 	}
-	mounts := r.mounts(t, src, outDir, rulesDir)
+	scanSrc := src
 	if len(t.neutralize) > 0 {
 		dir, err := os.MkdirTemp("", "redgreen-clean-")
 		if err != nil {
 			return nil, err
 		}
 		defer os.RemoveAll(dir)
-		clean, err := neutralizedMounts(src, dir, t.neutralize)
+		scanSrc, err = neutralizedTree(src, dir, t.neutralize)
 		if err != nil {
 			return nil, err
 		}
-		mounts = append(mounts, clean...)
 	}
+	mounts := r.mounts(t, scanSrc, outDir, rulesDir)
 	if t.registry {
 		mounts = append(mounts, Mount{Source: registryPath, Target: registryMount, ReadOnly: true})
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	runErr := r.docker.Run(ctx, RunOptions{
 		Image:   t.image,
 		Args:    t.args,
@@ -229,6 +258,12 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 		Env:     append([]string{"HOME=/tmp"}, t.env...),
 		Mounts:  mounts,
 	})
+
+	// A canceled or timed-out scanner may have left a readable but incomplete
+	// report. Never treat that as a completed scan or cache it.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	fs, parsed, err := collectSARIF(outDir)
 	if len(fs) == 0 {
@@ -258,6 +293,9 @@ func (r *Runner) runTool(ctx context.Context, t toolSpec, src, commit string) ([
 			fs[i].Location.Path = strings.TrimPrefix(normalizePath(fs[i].Location.Path), "src/")
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Caching is best-effort; a write failure must not lose the scan.
 	_ = r.cache.Store(commit, t.name, version, digest, fs)
 	return fs, nil
@@ -275,7 +313,9 @@ func (r *Runner) mounts(t toolSpec, src, outDir, rulesDir string) []Mount {
 		// gitleaks reads .gitleaksignore from the scanned tree. Mask it with
 		// an empty file. Docker can only mount over a path that exists, and
 		// the source is read-only, so there is nothing to mask when it is absent.
-		if _, err := os.Lstat(filepath.Join(src, ".gitleaksignore")); err == nil {
+		// gitleaks does not read a directory, and a file cannot be mounted on one.
+		ignore := filepath.Join(src, ".gitleaksignore")
+		if _, err := os.Lstat(ignore); err == nil && !isDir(ignore) {
 			m = append(m, Mount{Source: filepath.Join(rulesDir, emptyFile), Target: "/src/.gitleaksignore", ReadOnly: true})
 		}
 	}
@@ -288,6 +328,13 @@ func (r *Runner) mounts(t toolSpec, src, outDir, rulesDir string) []Mount {
 		}
 	}
 	return m
+}
+
+// isDir follows links. A link that does not resolve on the host may still
+// resolve inside the container, so it does not count and stays masked.
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func (r *Runner) trivyDBDir() (string, error) {
@@ -357,25 +404,55 @@ func collectSARIF(dir string) ([]finding.Finding, int, error) {
 //
 // Secret findings are kept even inside stateDir: a credential committed there
 // is still a credential. The cache under stateDir/cache is redgreen's own
-// scratch data and is always dropped.
+// scratch data and is always dropped, and so is the header line of a saved
+// secret test (see isTestHeader).
 const (
 	stateDir = ".redgreen"
 	cacheDir = stateDir + "/cache"
 )
 
-func dropStateFindings(found []finding.Finding) []finding.Finding {
+func dropStateFindings(src string, found []finding.Finding) []finding.Finding {
 	out := found[:0]
 	for _, f := range found {
 		p := path.Clean(normalizePath(f.Location.Path))
 		if p == cacheDir || strings.HasPrefix(p, cacheDir+"/") {
 			continue
 		}
-		if (p == stateDir || strings.HasPrefix(p, stateDir+"/")) && !isSecret(f) {
+		if (p == stateDir || strings.HasPrefix(p, stateDir+"/")) && (!isSecret(f) || isTestHeader(src, p, f.Location.StartLine)) {
 			continue
 		}
 		out = append(out, f)
 	}
 	return out
+}
+
+var secretTestRe = regexp.MustCompile(`^\.redgreen/tests/([0-9a-f]{32})-secret-regex\.sh$`)
+
+// isTestHeader reports whether the finding is on the "# secret-regex: <ID>"
+// line of a saved test. gitleaks reads that ID as an API key. The line must
+// hold the ID from the file name and nothing else, so no other value can hide
+// there.
+func isTestHeader(src, p string, line int) bool {
+	m := secretTestRe.FindStringSubmatch(p)
+	if m == nil || line != 2 {
+		return false
+	}
+	file := filepath.Join(src, filepath.FromSlash(p))
+	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	// the first two lines are short; the project decides how big the file is
+	data, err := io.ReadAll(io.LimitReader(f, 256))
+	if err != nil {
+		return false
+	}
+	lines := strings.SplitN(string(data), "\n", 3)
+	return len(lines) > 1 && strings.TrimSuffix(lines[1], "\r") == "# secret-regex: "+m[1]
 }
 
 // TreeKey names the state of a scanned tree: its HEAD commit plus the file
@@ -392,8 +469,10 @@ func gitHead(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// treeState fingerprints the files the scanners can see by path, size and
-// modification time. redgreen's own output is left out.
+// treeState fingerprints the files the scanners can see by path and content.
+// Links are recorded by their target text and never followed, and only
+// regular files are read, so a fifo or a device cannot block the walk.
+// redgreen's own output is left out.
 func treeState(dir string) string {
 	h := sha256.New()
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -407,10 +486,32 @@ func treeState(dir string) string {
 			}
 			return nil
 		}
-		if info, err := d.Info(); err == nil {
-			fmt.Fprintf(h, "%s %d %d\n", path, info.Size(), info.ModTime().UnixNano())
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				target = err.Error()
+			}
+			fmt.Fprintf(h, "%s -> %s\n", path, target)
+		case d.Type().IsRegular():
+			fmt.Fprintf(h, "%s %s\n", path, fileSum(path))
 		}
 		return nil
 	})
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// fileSum returns the SHA-256 of a regular file's content, or the error text
+// when it cannot be read, so an unreadable file still changes the key.
+func fileSum(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return "unreadable:" + err.Error()
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "unreadable:" + err.Error()
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }

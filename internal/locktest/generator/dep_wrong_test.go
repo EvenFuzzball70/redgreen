@@ -83,6 +83,31 @@ func TestDepScriptMissingManifestStaysRed(t *testing.T) {
 	}
 }
 
+// With no fixed version the affected range still has a floor: a pin below
+// it was never vulnerable, so the test goes green.
+func TestDepScriptNoFixedBelowRange(t *testing.T) {
+	for _, c := range []struct {
+		name, file, content, pinnedRange string
+		red                              bool
+	}{
+		{"manifest pin below range", "requirements.txt", "a==0.5.0\n", "1.0.0..2.0.0", false},
+		{"lockfile copy below range", "package-lock.json", `{"packages":{"node_modules/a":{"version":"0.5.0"}}}` + "\n", "1.0.0..2.0.0", false},
+		{"manifest pin inside range", "requirements.txt", "a==1.5.0\n", "1.0.0..2.0.0", true},
+		{"lockfile copy inside range", "package-lock.json", `{"packages":{"node_modules/a":{"version":"1.5.0"}}}` + "\n", "1.0.0..2.0.0", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			red, err := runDepLock(t, map[string]string{c.file: c.content},
+				map[string]string{"path": c.file, "fixed": "", "range": c.pinnedRange})
+			if err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+			if red != c.red {
+				t.Fatalf("red = %t, want %t", red, c.red)
+			}
+		})
+	}
+}
+
 // Minified JSON and nested v1 dependencies are still judged.
 func TestDepScriptLockfileShapes(t *testing.T) {
 	for _, c := range []struct {
@@ -107,15 +132,30 @@ func TestDepScriptLockfileShapes(t *testing.T) {
 	}
 }
 
-// An overrides entry is not the direct pin.
-func TestDepScriptPackageJSONOverrides(t *testing.T) {
+// optionalDependencies and peerDependencies install the package too, and an
+// overrides entry forces the resolved version: it wins over the declared spec.
+func TestDepScriptPackageJSONAltSections(t *testing.T) {
 	for _, c := range []struct {
 		name, content string
 		red           bool
 	}{
-		{"override at fix, direct pin below", `{"overrides":{"a":"2.0.2"},"dependencies":{"a":"2.0.0"}}` + "\n", true},
-		{"pretty override first", "{\n  \"overrides\": {\n    \"a\": \"2.0.2\"\n  },\n  \"dependencies\": {\n    \"a\": \"2.0.0\"\n  }\n}\n", true},
-		{"override below, direct pin at fix", `{"overrides":{"a":"2.0.0"},"dependencies":{"a":"2.0.2"}}` + "\n", false},
+		{"optionalDependencies vulnerable", `{"optionalDependencies":{"a":"1.0.0"}}` + "\n", true},
+		{"peerDependencies vulnerable", `{"peerDependencies":{"a":"1.0.0"}}` + "\n", true},
+		{"flat overrides vulnerable", `{"overrides":{"a":"1.0.0"}}` + "\n", true},
+		{"nested overrides vulnerable", `{"overrides":{"b":{"a":"1.0.0"}}}` + "\n", true},
+		{"optionalDependencies at fix", `{"optionalDependencies":{"a":"2.0.2"}}` + "\n", false},
+		{"override fixes declared pin", `{"overrides":{"a":"2.0.2"},"dependencies":{"a":"1.0.0"}}` + "\n", false},
+		{"pretty override fixes declared pin", "{\n  \"overrides\": {\n    \"a\": \"2.0.2\"\n  },\n  \"dependencies\": {\n    \"a\": \"1.0.0\"\n  }\n}\n", false},
+		{"override keeps pin below declared fix", `{"overrides":{"a":"1.0.0"},"dependencies":{"a":"2.0.2"}}` + "\n", true},
+		{"unrelated sections only", `{"overrides":{"b":{"c":"1.0.0"}},"scripts":{"a":"run"}}` + "\n", false},
+		{"unrelated object after overrides", `{"overrides":{"b":{"c":"1.0.0"}},"engines":{"a":"1.0.0"}}` + "\n", false},
+		{"unrelated section after overrides, multiline", "{\n  \"overrides\": {\"b\": {\"c\": \"1.0.0\"}},\n  \"engines\": {\"a\": \"1.0.0\"}\n}\n", false},
+		{"nested override pin does not replace declared", `{"overrides":{"b":{"a":"2.0.2"}},"dependencies":{"a":"1.0.0"}}` + "\n", true},
+		{"nested override range stays red", `{"overrides":{"b":{"a":"^0.9.0"}},"dependencies":{"a":"2.0.2"}}` + "\n", true},
+		{"flat override range stays red", `{"overrides":{"a":"^1.0.0"},"dependencies":{"a":"2.0.2"}}` + "\n", true},
+		{"declared range alone stays red", `{"dependencies":{"a":"^1.0.0"}}` + "\n", true},
+		{"range in another section stays red", `{"dependencies":{"a":"^1.0.0"},"optionalDependencies":{"a":"3.0.0"}}` + "\n", true},
+		{"flat override rules declared range", `{"overrides":{"a":"2.0.2"},"dependencies":{"a":"^1.0.0"}}` + "\n", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			red, err := runDepLock(t, map[string]string{"package.json": c.content},
@@ -184,5 +224,18 @@ func TestDepScriptLeadingVFixedVersions(t *testing.T) {
 				t.Fatalf("red = %t, want %t", red, c.red)
 			}
 		})
+	}
+}
+
+// A module replaced by a local path has no pinned version, so the lock test
+// cannot say it is fixed.
+func TestDepGoModLocalReplaceIsNotFixed(t *testing.T) {
+	red, err := runDepLock(t, map[string]string{"go.mod": "module m\n\nrequire example.com/a v1.0.0\n\nreplace example.com/a => ../a\n"},
+		map[string]string{"path": "go.mod", "package": "example.com/a", "fixed": "1.1.0", "range": "0..1.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !red {
+		t.Fatal("local replace passed as fixed")
 	}
 }

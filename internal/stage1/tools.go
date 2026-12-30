@@ -1,6 +1,9 @@
 package stage1
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // toolSpec describes one stage-1 scanner: the image to run, the CLI
 // args that make it emit SARIF into /out, and whether it genuinely
@@ -20,7 +23,10 @@ type toolSpec struct {
 	// registry pins opengrep's registry ruleset on the host and mounts it
 	// at registryMount, see registry.go. Its digest joins the cache key.
 	registry bool
-	empty    string // error text that means there was nothing to scan
+	// cacheMaxAge limits how long cached findings stay valid; advisory
+	// tools need a fresh vulnerability database.
+	cacheMaxAge time.Duration
+	empty       string // error text that means there was nothing to scan
 	// appliesTo reports whether the tree has anything this tool checks. A
 	// nil appliesTo means the tool always runs.
 	appliesTo func(root string) bool
@@ -67,8 +73,9 @@ var tools = []toolSpec{
 			"--format", "sarif", "--output", "/out/trivy.sarif",
 			"--cache-dir", "/cache", "/src",
 		},
-		env:        []string{"TRIVY_CACHE_DIR=/cache"},
-		neutralize: []string{"trivy:ignore", "tfsec:ignore"},
+		env:         []string{"TRIVY_CACHE_DIR=/cache"},
+		neutralize:  []string{"trivy:ignore", "tfsec:ignore"},
+		cacheMaxAge: 24 * time.Hour,
 	},
 	{
 		name:  "osv-scanner",
@@ -78,7 +85,8 @@ var tools = []toolSpec{
 		network: true,
 		rules:   true,
 		// it fails on a project with nothing for it to read
-		empty: "No package sources found",
+		empty:       "No package sources found",
+		cacheMaxAge: 24 * time.Hour,
 		args: []string{
 			"scan", "--recursive", "--config", "/rules/" + osvFile,
 			"--format", "sarif", "--output", "/out/osv.sarif", "/src",
@@ -93,6 +101,9 @@ var tools = []toolSpec{
 		// --config-file keeps a project's .checkov.yaml from skipping checks.
 		rules:     true,
 		appliesTo: hasInfrastructure,
+		// checkov honours inline skips and reports the finding as a
+		// warning instead of an error, so both annotation spellings are broken.
+		neutralize: []string{"checkov:skip", "checkov.io/skip"},
 		args: []string{
 			"-d", "/src", "-o", "sarif",
 			"--output-file-path", "/out", "--soft-fail",

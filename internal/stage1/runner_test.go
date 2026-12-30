@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Munawarhussain729/redgreen/internal/finding"
 )
@@ -336,6 +337,63 @@ func TestRunnerTrivyNeedsUserCache(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(projectDir, ".redgreen", "cache", "trivy-db")); err == nil {
 		t.Fatal("trivy database directory created inside the project")
+	}
+}
+
+func TestRunnerAdvisoryCacheExpires(t *testing.T) {
+	t.Setenv("REDGREEN_CACHE_DIR", t.TempDir())
+
+	var specs []toolSpec
+	fake := &fakeDocker{digests: map[string]string{}, reports: map[string]string{}}
+	for _, s := range tools {
+		if s.name != "trivy" && s.name != "osv-scanner" && s.name != "gitleaks" {
+			continue
+		}
+		specs = append(specs, s)
+		fake.digests[s.image] = "sha256:" + s.name
+		if s.name == "gitleaks" {
+			fake.reports[s.image] = toolAReport
+		} else {
+			fake.reports[s.image] = cleanReport
+		}
+	}
+	dir := t.TempDir()
+	r, cacheDir := newTestRunner(t, fake, specs)
+
+	for i := 0; i < 2; i++ {
+		if _, err := r.Run(context.Background(), dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range specs {
+		if n := fake.runsFor(s.image); n != 1 {
+			t.Fatalf("%s ran %d times before expiry, want 1", s.name, n)
+		}
+	}
+
+	entries, err := os.ReadDir(filepath.Join(cacheDir, ".redgreen", "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	for _, entry := range entries {
+		p := filepath.Join(cacheDir, ".redgreen", "cache", entry.Name())
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := r.Run(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range specs {
+		want := 1
+		if s.cacheMaxAge > 0 {
+			want = 2
+		}
+		if n := fake.runsFor(s.image); n != want {
+			t.Errorf("%s ran %d times after 25h, want %d", s.name, n, want)
+		}
 	}
 }
 

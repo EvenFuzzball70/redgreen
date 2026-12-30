@@ -1,16 +1,16 @@
 # What leaves your machine
 
-## What leaves your machine
-
 - Scanners run locally in containers. trivy fetches its vulnerability database, osv-scanner
-  queries osv.dev with package names and versions, and opengrep downloads its rule set.
+  queries osv.dev with package names and versions, and redgreen downloads the opengrep
+  registry rule set, caching it for 7 days (the opengrep container itself has no
+  network access).
 - The prove and lock stages make no AI calls and no network calls.
 - `redgreen triage` sends redacted finding details and a redacted slice of the flagged code to
   an AI CLI you already use and are logged into (currently Claude Code). That CLI runs with
   read-only file tools inside a temporary redacted copy of the project, not the project itself.
   The copy leaves out `.env*`, key and credential files, symlinks, binaries and large files, and
   is deleted after the run. Redaction is pattern-based and can miss a secret with an unusual
-  format or name, so skip `triage` on code you cannot share with that provider. redgreen never reads or forwards your login tokens. The scanned
+  format or name (see the redaction limits in `docs/limits.md`), so skip `triage` on code you cannot share with that provider. redgreen never reads or forwards your login tokens. The scanned
   project's own Claude settings, hooks and MCP servers are not loaded; your user settings are,
   so permissions you granted there still apply.
 - With `--local-model`, `redgreen triage` first sends the same redacted prompt to a model on

@@ -33,9 +33,9 @@ func TestDepVersionAgreesWithOracle(t *testing.T) {
 		{"pre-release below its release", "requirements.txt", "a==1.2.3-beta\n", map[string]string{"fixed": "1.2.3"}, true},
 		{"lock pre-release below its release", "package-lock.json", "{\n  \"packages\": {\n    \"node_modules/a\": {\n      \"version\": \"2.0.2-rc.1\"\n    }\n  }\n}\n", nil, true},
 		{"exact package.json pin", "package.json", "{\n  \"dependencies\": {\n    \"a\": \"1.0.0\"\n  }\n}\n", nil, true},
-		{"package.json caret range is not a pin", "package.json", "{\n  \"dependencies\": {\n    \"a\": \"^1.0.0\"\n  }\n}\n", nil, false},
+		{"package.json caret range is unproven", "package.json", "{\n  \"dependencies\": {\n    \"a\": \"^1.0.0\"\n  }\n}\n", nil, true},
 		{"single-line package.json", "package.json", `{"name":"x","dependencies":{"b":"2.0.0","a":"1.0.0"}}` + "\n", nil, true},
-		{"single-line package.json range", "package.json", `{"dependencies":{"a":"^1.0.0"}}` + "\n", nil, false},
+		{"single-line package.json range", "package.json", `{"dependencies":{"a":"^1.0.0"}}` + "\n", nil, true},
 	} {
 		files := map[string]string{"path": c.file, "package": "a", "range": "0..1.0.0", "fixed": "2.0.2"}
 		for k, v := range c.extra {

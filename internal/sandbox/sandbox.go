@@ -19,15 +19,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Munawarhussain729/redgreen/internal/projectfile"
 	"github.com/Munawarhussain729/redgreen/internal/proof"
 	"github.com/Munawarhussain729/redgreen/internal/statedir"
 )
 
 const (
-	installTimout = 10 * time.Minute
-	targetTimeout = 90 * time.Second
-	readyWaitMs   = 20000
-	cleanupWait   = 30 * time.Second
+	installTimeout = 10 * time.Minute
+	targetTimeout  = 90 * time.Second
+	readyWaitMs    = 20000
+	cleanupWait    = 30 * time.Second
 )
 
 // ErrUnsupported is returned for projects the sandbox does not handle yet.
@@ -109,7 +110,7 @@ func Install(ctx context.Context, dir string, d Docker) error {
 	if err != nil {
 		return err
 	}
-	ictx, cancel := context.WithTimeout(ctx, installTimout)
+	ictx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	args := installRunArgs(name, stage, userID(), []string{"sh", "-c", install})
 	_, runErr := d.Output(ictx, args)
@@ -302,28 +303,16 @@ func startCommand(stage string) ([]string, error) {
 }
 
 // sourceLine returns one line of a project file. It refuses paths that
-// leave the project and symlinks.
+// leave the project and any link on the way to the file.
 func sourceLine(dir, rel string, line int) (string, error) {
 	rel = strings.TrimPrefix(strings.TrimPrefix(rel, "/src/"), "./")
-	clean := filepath.Clean(rel)
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("path %q is outside the project", rel)
-	}
-	full := filepath.Join(dir, clean)
-	fi, err := os.Lstat(full)
-	if err != nil {
-		return "", err
-	}
-	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s is not a regular file", clean)
-	}
-	data, err := os.ReadFile(full)
+	data, err := projectfile.ReadRegular(dir, rel)
 	if err != nil {
 		return "", err
 	}
 	lines := strings.Split(string(data), "\n")
 	if line < 1 || line > len(lines) {
-		return "", fmt.Errorf("line %d is outside %s", line, clean)
+		return "", fmt.Errorf("line %d is outside %s", line, rel)
 	}
 	return lines[line-1], nil
 }

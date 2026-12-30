@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/Munawarhussain729/redgreen/internal/scrub"
 
 	"github.com/Munawarhussain729/redgreen/internal/sarif"
 	"github.com/Munawarhussain729/redgreen/internal/stage1"
@@ -49,7 +52,7 @@ func runScan(ctx context.Context, args []string) int {
 	}
 	s, err := scanDir(ctx, args[0])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "scan:", err)
+		fmt.Fprintln(os.Stderr, "scan:", scrub.Line(err.Error()))
 		return 1
 	}
 	fmt.Println(s.text())
@@ -63,6 +66,18 @@ func scanDir(ctx context.Context, dir string) (*scanSummary, error) {
 	if err := statedir.Check(dir); err != nil {
 		return nil, err
 	}
+	if _, err := os.Stat(dir); err != nil {
+		return nil, fmt.Errorf("scan dir: %w", err)
+	}
+	out := filepath.Join(dir, ".redgreen", "findings.sarif")
+	// Check the daemon once rather than attempting and failing every
+	// scanner's image pull when Docker itself is unavailable.
+	if err := exec.CommandContext(ctx, "docker", "info").Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%s: Docker is required and must be running; check with `docker info`", incompletePrefix(out))
+	}
 	res, err := stage1.NewRunner(
 		stage1.NewDocker(),
 		stage1.NewCache(dir),
@@ -71,10 +86,9 @@ func scanDir(ctx context.Context, dir string) (*scanSummary, error) {
 		return nil, err
 	}
 	if len(res.Skipped) > 0 {
-		return nil, incompleteError(res.Skipped)
+		return nil, incompleteError(out, res.Skipped)
 	}
 
-	out := filepath.Join(dir, ".redgreen", "findings.sarif")
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return nil, err
 	}
@@ -88,7 +102,7 @@ func scanDir(ctx context.Context, dir string) (*scanSummary, error) {
 
 	unchecked := unlockedManifests(dir)
 	for _, m := range unchecked {
-		fmt.Fprintf(os.Stderr, "warning: %s has no lockfile, so its dependencies were not checked\n", m)
+		fmt.Fprintf(os.Stderr, "warning: %s has no lockfile, so its dependencies were not checked\n", scrub.Line(m))
 	}
 
 	return &scanSummary{
@@ -100,11 +114,19 @@ func scanDir(ctx context.Context, dir string) (*scanSummary, error) {
 	}, nil
 }
 
+// incompletePrefix mentions preservation only for an existing report.
+func incompletePrefix(out string) string {
+	if info, err := os.Stat(out); err == nil && info.Mode().IsRegular() {
+		return "scan incomplete, previous report kept"
+	}
+	return "scan incomplete"
+}
+
 // incompleteError names every tool that did not run and why.
-func incompleteError(skips []stage1.Skip) error {
+func incompleteError(out string, skips []stage1.Skip) error {
 	parts := make([]string, 0, len(skips))
 	for _, sk := range skips {
 		parts = append(parts, fmt.Sprintf("%s did not run: %s", sk.Tool, sk.Reason))
 	}
-	return fmt.Errorf("scan incomplete, previous report kept: %s", strings.Join(parts, "; "))
+	return fmt.Errorf("%s: %s", incompletePrefix(out), strings.Join(parts, "; "))
 }

@@ -15,7 +15,9 @@ redgreen lock --verify .
 ```
 
 While a command runs, its steps are printed to stderr, and a long step repeats every 10 seconds
-that it is still running. Results go to stdout.
+that it is still running. Results go to stdout. Scanning requires Docker; check with
+`docker info` if it cannot start. An incomplete scan keeps an existing findings report
+and does not create a new one.
 
 Everything is written under `.redgreen/` in the scanned directory. Add it to `.gitignore`,
 or commit `.redgreen/tests/` if you want the regression tests in your repo. redgreen refuses
