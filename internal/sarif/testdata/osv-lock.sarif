@@ -1,0 +1,34 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "osv-scanner",
+          "version": "2.0.0",
+          "rules": [
+            {
+              "id": "GHSA-test-lock-demo",
+              "help": { "markdown": "### Fixed Versions\n| vulnerability | package | fixed version |\n|---|---|---|\n| GHSA-test-lock-demo | example.invalid/widget | v1.2.4 |" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "GHSA-test-lock-demo",
+          "level": "error",
+          "message": { "text": "Package 'example.invalid/widget@v1.2.3' is vulnerable to 'GHSA-test-lock-demo'." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "go.mod" },
+                "region": { "startLine": 5, "endLine": 5 }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
